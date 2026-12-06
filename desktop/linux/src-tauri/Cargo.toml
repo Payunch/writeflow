@@ -1,0 +1,12 @@
+[package]
+name = "writeflow-desktop"
+version = "1.0.0"
+description = "WriteFlow AI Linux desktop app"
+authors = ["WriteFlow AI"]
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }

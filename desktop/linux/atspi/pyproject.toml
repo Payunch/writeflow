@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "writeflow-atspi"
+version = "0.1.0"
+description = "Opt-in Linux accessibility watcher for WriteFlow AI"
+requires-python = ">=3.10"
+dependencies = [
+    "PyQt5>=5.15.10",
+    "keyring>=25.0.0",
+]
+
+[project.scripts]
+writeflow-atspi = "writeflow_atspi.app:main"
+
+[tool.setuptools.packages.find]
+where = ["."]

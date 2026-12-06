@@ -1,0 +1,39 @@
+from pydantic import model_validator
+from pydantic_settings import BaseSettings
+
+
+class Settings(BaseSettings):
+    APP_NAME: str = "WriteFlow AI"
+    ENVIRONMENT: str = "development"
+    API_PREFIX: str = "/api/v1"
+    DATABASE_URL: str = "sqlite:///./writeflow.db"
+    JWT_SECRET: str = "change-me-in-production-use-32-char-random-string"
+    JWT_ALGORITHM: str = "HS256"
+    JWT_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+
+    # 2-stage grammar/LLM backends (Oracle Cloud Always Free)
+    LANGUAGETOOL_URL: str = "http://127.0.0.1:8010/v2/check"
+    OLLAMA_URL: str = "http://127.0.0.1:11434/api/generate"
+    OLLAMA_MODEL: str = "qwen2.5:3b"
+
+    MAX_TEXT_LENGTH: int = 5000
+    CORS_ORIGINS: list[str] = ["*"]
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self):
+        if self.ENVIRONMENT.lower() == "production":
+            if (
+                self.JWT_SECRET.startswith(("change-me", "replace-with"))
+                or len(self.JWT_SECRET) < 32
+            ):
+                raise ValueError("Unsafe JWT_SECRET in production")
+            if "changeme_strong_pw" in self.DATABASE_URL:
+                raise ValueError("Unsafe default database password in production")
+        return self
+
+    class Config:
+        env_file = ".env"
+        extra = "ignore"
+
+
+settings = Settings()

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#10b981" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+  <title>WriteFlow AI — Free Writing Assistant</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
+  <header class="border-b border-slate-800 px-4 sm:px-6 py-4 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2 sm:gap-3">
+      <div class="w-8 h-8 rounded-lg bg-emerald-500 text-slate-950 font-bold flex items-center justify-center shrink-0">W</div>
+      <span class="font-semibold text-base sm:text-lg tracking-tight">WriteFlow AI</span>
+      <span class="text-xs bg-emerald-500/15 text-emerald-400 px-2 py-0.5 rounded-full">100% Free</span>
+    </div>
+    <div class="flex items-center gap-2">
+      <button id="install-btn" class="hidden px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-medium">Install App</button>
+      <div id="user-bar" class="hidden items-center gap-2 sm:gap-3 text-sm">
+        <span id="user-email" class="text-slate-400 hidden sm:inline"></span>
+        <button id="privacy-btn" class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm">Account & Privacy</button>
+        <button id="logout-btn" class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs sm:text-sm">Logout</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="offline-banner" class="hidden bg-amber-500/15 border-b border-amber-500/30 text-amber-200 text-xs text-center px-4 py-2">
+    You are offline. Writing checks require an internet connection.
+  </div>
+
+  <main class="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6">
+    <!-- Auth Card -->
+    <section id="auth-section" class="max-w-md mx-auto mt-10 bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+      <div class="flex gap-2 mb-6 bg-slate-950 p-1 rounded-xl">
+        <button id="tab-login" class="flex-1 py-2 rounded-lg text-sm font-medium bg-slate-800 text-white">Login</button>
+        <button id="tab-register" class="flex-1 py-2 rounded-lg text-sm font-medium text-slate-400 hover:text-white">Create Free Account</button>
+      </div>
+
+      <form id="auth-form" class="space-y-4">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Email</label>
+          <input id="auth-email" type="email" required class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 focus:border-emerald-500 outline-none" placeholder="you@example.com" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Password</label>
+          <input id="auth-password" type="password" required minlength="8" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 focus:border-emerald-500 outline-none" placeholder="Min 8 characters" />
+        </div>
+
+        <div id="consent-box" class="hidden p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
+          <label class="flex items-start gap-2 cursor-pointer">
+            <input id="auth-consent" type="checkbox" class="mt-0.5 accent-emerald-500" />
+            <span>
+              <strong>Free Tier Notice:</strong> WriteFlow AI is completely free. By continuing, you agree that anonymized text corrections may be used to improve our AI models.
+            </span>
+          </label>
+        </div>
+
+        <p id="auth-error" class="text-xs text-rose-400 hidden"></p>
+        <p id="auth-success" class="text-xs text-emerald-400 hidden"></p>
+
+        <button type="submit" id="auth-submit" class="w-full py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold transition">
+          Login
+        </button>
+
+        <div class="text-center pt-1">
+          <button type="button" id="forgot-link" class="text-xs text-slate-400 hover:text-emerald-400 underline">
+            Forgot password?
+          </button>
+        </div>
+      </form>
+
+      <!-- Forgot Password Form -->
+      <form id="forgot-form" class="hidden space-y-4">
+        <p class="text-xs text-slate-400">Enter your email and we will send a 15-minute password reset link.</p>
+        <input id="forgot-email" type="email" required class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 focus:border-emerald-500 outline-none" placeholder="you@example.com" />
+        <p id="forgot-msg" class="text-xs hidden"></p>
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold transition">
+          Send Reset Link
+        </button>
+        <button type="button" id="back-to-login" class="w-full text-xs text-slate-400 hover:text-white">Back to Login</button>
+      </form>
+
+      <!-- Reset Password Form (via ?reset_token=...) -->
+      <form id="reset-form" class="hidden space-y-4">
+        <p class="text-xs text-slate-400">Enter your new password (min 8 characters).</p>
+        <input id="reset-password" type="password" required minlength="8" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 focus:border-emerald-500 outline-none" placeholder="New password" />
+        <p id="reset-msg" class="text-xs hidden"></p>
+        <button type="submit" class="w-full py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold transition">
+          Update Password
+        </button>
+      </form>
+    </section>
+
+    <!-- Editor Workspace -->
+    <section id="editor-section" class="hidden space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="flex items-center gap-2">
+          <label class="text-xs text-slate-400">Style:</label>
+          <select id="mode-select" class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-sm outline-none focus:border-emerald-500">
+            <option value="fluent">Fluent & Natural</option>
+            <option value="professional">Professional</option>
+            <option value="concise">Direct & Concise</option>
+          </select>
+        </div>
+        <button id="check-btn" class="px-5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition">
+          Check & Fix
+        </button>
+      </div>
+      <p id="editor-error" class="hidden text-sm text-rose-400"></p>
+
+      <div class="grid md:grid-cols-2 gap-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col">
+          <span class="text-xs text-slate-400 mb-2">Your Text</span>
+          <textarea id="input-text" rows="10" class="w-full flex-1 bg-transparent outline-none resize-none text-sm leading-relaxed" placeholder="Paste or type your text here..."></textarea>
+        </div>
+
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs text-emerald-400 font-medium">Improved Version</span>
+            <div id="feedback-actions" class="hidden flex gap-2">
+              <button id="accept-btn" class="px-3 py-1 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-medium">Accept & Copy</button>
+              <button id="reject-btn" class="px-3 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs">Reject</button>
+            </div>
+          </div>
+          <div id="output-text" class="flex-1 text-sm leading-relaxed text-slate-200 whitespace-pre-wrap"></div>
+        </div>
+      </div>
+
+      <div id="issues-box" class="hidden bg-slate-900 border border-slate-800 rounded-2xl p-4">
+        <h3 class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Detected Issues</h3>
+        <ul id="issues-list" class="space-y-2 text-sm"></ul>
+      </div>
+    </section>
+
+    <!-- Account & Privacy Modal -->
+    <div id="privacy-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="font-semibold text-base">Account & Privacy Controls</h2>
+          <button id="close-privacy" class="text-slate-400 hover:text-white text-sm">Close</button>
+        </div>
+        <p id="privacy-stats" class="text-xs text-slate-400"></p>
+        <label class="flex items-start gap-2 text-xs text-slate-200 bg-slate-950 p-3 rounded-lg border border-slate-800 cursor-pointer">
+          <input id="privacy-consent-toggle" type="checkbox" class="mt-0.5 accent-emerald-500" />
+          <span>Allow anonymized text corrections to be saved for improving WriteFlow AI models. You can toggle this off anytime.</span>
+        </label>
+        <p id="privacy-status" class="text-xs text-emerald-400 hidden"></p>
+        <div class="pt-2 border-t border-slate-800 flex justify-between items-center">
+          <span class="text-xs text-slate-500">Permanent erasure</span>
+          <button id="delete-account-btn" class="px-3 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/40 text-rose-300 text-xs font-medium">
+            Delete Account & Data
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="border-t border-slate-900 py-4 px-6 text-center text-xs text-slate-500">
+    WriteFlow AI • Passwords hashed with bcrypt • HTTPS encrypted • Manage or delete your data anytime in Account &amp; Privacy.
+  </footer>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
+

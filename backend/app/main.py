@@ -1,0 +1,268 @@
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+import hashlib
+import logging
+import secrets
+import time
+from typing import Optional
+
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy.orm import Session
+
+from .auth import create_access_token, get_current_user, hash_password, verify_password
+from .config import settings
+from .db import CorrectionLog, PasswordResetToken, User, get_db, init_db
+from .engine import check_with_languagetool, rewrite_with_llm
+
+logger = logging.getLogger("writeflow")
+app = FastAPI(title=settings.APP_NAME, version="0.2.0")
+
+# Simple in-memory sliding-window rate limiter for auth endpoints
+_RATE_BUCKETS: dict[str, list[float]] = defaultdict(list)
+
+
+def _enforce_rate_limit(request: Request, bucket: str, limit: int = 12, window_sec: int = 60):
+    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "unknown")).split(",")[0].strip()
+    key = f"{bucket}:{ip}"
+    now = time.time()
+    recent = [t for t in _RATE_BUCKETS[key] if now - t < window_sec]
+    if len(recent) >= limit:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many requests. Please wait a minute.")
+    recent.append(now)
+    _RATE_BUCKETS[key] = recent
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.on_event("startup")
+def on_startup():
+    init_db()
+
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    data_improvement_consent: bool = Field(
+        ...,
+        description="Must be true to use the free tier: anonymized text corrections are used to improve our models.",
+    )
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+
+class TextRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=settings.MAX_TEXT_LENGTH)
+    mode: str = Field(default="fluent", pattern="^(fluent|professional|concise)$")
+
+
+class FeedbackRequest(BaseModel):
+    log_id: int
+    accepted: bool
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=256)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class ConsentUpdateRequest(BaseModel):
+    data_improvement_consent: bool
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "app": settings.APP_NAME}
+
+
+@app.post(f"{settings.API_PREFIX}/auth/register")
+def register(req: RegisterRequest, request: Request, db: Session = Depends(get_db)):
+    _enforce_rate_limit(request, "register", limit=8, window_sec=60)
+    if not req.data_improvement_consent:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Free tier requires accepting the data-for-improvement notice.",
+        )
+    if db.query(User).filter(User.email == req.email).first():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+
+    user = User(
+        email=req.email,
+        password_hash=hash_password(req.password),
+        data_improvement_consent=True,
+        consent_accepted_at=datetime.now(timezone.utc),
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    token = create_access_token(user.id, user.email)
+    return {"access_token": token, "token_type": "bearer", "email": user.email}
+
+
+@app.post(f"{settings.API_PREFIX}/auth/login")
+def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    _enforce_rate_limit(request, "login", limit=12, window_sec=60)
+    user = db.query(User).filter(User.email == req.email).first()
+    if not user or not verify_password(req.password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
+    token = create_access_token(user.id, user.email)
+    return {"access_token": token, "token_type": "bearer", "email": user.email}
+
+
+@app.post(f"{settings.API_PREFIX}/auth/forgot-password")
+async def forgot_password(req: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
+    """Generate a 15-minute reset token and send it via Resend (never reveals if email exists)."""
+    _enforce_rate_limit(request, "forgot", limit=5, window_sec=60)
+    user = db.query(User).filter(User.email == req.email).first()
+    if user:
+        raw_token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+        expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
+        db.add(PasswordResetToken(user_id=user.id, token_hash=token_hash, expires_at=expires_at))
+        db.commit()
+
+        reset_link = f"{settings.FRONTEND_URL.rstrip('/')}/?reset_token={raw_token}"
+        if settings.RESEND_API_KEY:
+            try:
+                async with httpx.AsyncClient(timeout=10.0) as client:
+                    resp = await client.post(
+                        "https://api.resend.com/emails",
+                        headers={
+                            "Authorization": f"Bearer {settings.RESEND_API_KEY}",
+                            "Content-Type": "application/json",
+                        },
+                        json={
+                            "from": settings.RESEND_FROM_EMAIL,
+                            "to": [user.email],
+                            "subject": "Reset your WriteFlow AI password",
+                            "html": (
+                                "<p>You requested a password reset for WriteFlow AI.</p>"
+                                f"<p><a href='{reset_link}'>Click here to reset your password</a> (valid for 15 minutes).</p>"
+                                "<p>If you did not request this, you can safely ignore this email.</p>"
+                            ),
+                        },
+                    )
+                    if resp.status_code >= 400:
+                        logger.warning("Resend email failed (%s): %s", resp.status_code, resp.text)
+            except Exception as e:
+                logger.warning("Resend request error: %s", e)
+        else:
+            logger.warning("RESEND_API_KEY not set; reset email skipped for user_id=%s", user.id)
+
+    return {"status": "ok", "message": "If an account with that email exists, a reset link has been sent."}
+
+
+@app.post(f"{settings.API_PREFIX}/auth/reset-password")
+def reset_password(req: ResetPasswordRequest, request: Request, db: Session = Depends(get_db)):
+    _enforce_rate_limit(request, "reset", limit=8, window_sec=60)
+    token_hash = hashlib.sha256(req.token.encode("utf-8")).hexdigest()
+    record = db.query(PasswordResetToken).filter(
+        PasswordResetToken.token_hash == token_hash,
+        PasswordResetToken.used == False,  # noqa: E712
+    ).first()
+
+    now = datetime.now(timezone.utc)
+    if not record:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired reset token")
+    exp = record.expires_at if record.expires_at.tzinfo else record.expires_at.replace(tzinfo=timezone.utc)
+    if exp < now:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Reset token has expired")
+
+    user = db.query(User).filter(User.id == record.user_id).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="User not found")
+
+    user.password_hash = hash_password(req.new_password)
+    record.used = True
+    db.commit()
+    return {"status": "ok", "message": "Password updated successfully. You can now log in."}
+
+
+@app.get(f"{settings.API_PREFIX}/auth/me")
+def get_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    log_count = db.query(CorrectionLog).filter(CorrectionLog.user_id == user.id).count()
+    return {
+        "email": user.email,
+        "data_improvement_consent": user.data_improvement_consent,
+        "consent_accepted_at": user.consent_accepted_at.isoformat() if user.consent_accepted_at else None,
+        "saved_logs_count": log_count,
+    }
+
+
+@app.patch(f"{settings.API_PREFIX}/auth/consent")
+def update_consent(req: ConsentUpdateRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    user.data_improvement_consent = req.data_improvement_consent
+    user.consent_accepted_at = datetime.now(timezone.utc) if req.data_improvement_consent else None
+    db.commit()
+    return {"status": "ok", "data_improvement_consent": user.data_improvement_consent}
+
+
+@app.delete(f"{settings.API_PREFIX}/auth/me")
+def delete_my_account(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Right to Erasure: permanently deletes user, reset tokens, and correction logs."""
+    db.query(CorrectionLog).filter(CorrectionLog.user_id == user.id).delete()
+    db.query(PasswordResetToken).filter(PasswordResetToken.user_id == user.id).delete()
+    db.delete(user)
+    db.commit()
+    return {"status": "deleted", "message": "Account and all associated data permanently deleted."}
+
+
+@app.post(f"{settings.API_PREFIX}/check")
+async def check_text(
+    req: TextRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    issues = await check_with_languagetool(req.text)
+    corrected = await rewrite_with_llm(req.text, mode=req.mode)
+
+    log_id: Optional[int] = None
+    if user.data_improvement_consent:
+        log = CorrectionLog(
+            user_id=user.id,
+            original_text=req.text,
+            corrected_text=corrected,
+            mode=req.mode,
+            accepted=False,
+        )
+        db.add(log)
+        db.commit()
+        db.refresh(log)
+        log_id = log.id
+
+    return {
+        "original": req.text,
+        "corrected": corrected,
+        "issues": issues,
+        "log_id": log_id,
+    }
+
+
+@app.post(f"{settings.API_PREFIX}/feedback")
+def submit_feedback(
+    req: FeedbackRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    log = db.query(CorrectionLog).filter(CorrectionLog.id == req.log_id, CorrectionLog.user_id == user.id).first()
+    if not log:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Log not found")
+    log.accepted = req.accepted
+    db.commit()
+    return {"status": "ok", "log_id": log.id, "accepted": log.accepted}
+

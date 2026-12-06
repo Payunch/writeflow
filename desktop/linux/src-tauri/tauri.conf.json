@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "WriteFlow AI",
+  "version": "1.0.0",
+  "identifier": "ai.writeflow.desktop",
+  "build": {
+    "frontendDist": "https://writeflow.141.148.222.24.sslip.io/"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "WriteFlow AI",
+        "width": 1120,
+        "height": 780,
+        "minWidth": 360,
+        "minHeight": 560,
+        "center": true
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["deb", "appimage"],
+    "icon": ["../../../web/icons/icon-512.png"]
+  }
+}

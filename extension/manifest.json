@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "WriteFlow AI",
+  "version": "1.0.0",
+  "description": "Real-time AI grammar, clarity, and style guidance in any browser text field.",
+  "permissions": ["storage"],
+  "host_permissions": ["https://writeflow.141.148.222.24.sslip.io/*"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "WriteFlow AI"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
+

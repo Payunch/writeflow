@@ -1,0 +1,43 @@
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      - db
+      - languagetool
+      - ollama
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: writeflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme_strong_pw}
+      POSTGRES_DB: writeflow
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  languagetool:
+    image: erikvl87/languagetool:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8010:8010"
+    environment:
+      Java_Xms: 512m
+      Java_Xmx: 1g
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+volumes:
+  pgdata:
+  ollama_data:
+

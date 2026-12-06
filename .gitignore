@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+*.db
+.env
+node_modules/
+desktop/linux/src-tauri/target/
+desktop/linux/atspi/build_deb/
+desktop/linux/atspi/dist/
+*.egg-info/
+.gradle/
+android/app/build/
