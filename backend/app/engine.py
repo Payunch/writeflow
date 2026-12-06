@@ -100,5 +100,19 @@ async def rewrite_with_llm(text: str, mode: str = "fluent") -> str:
                     return re.sub(r'^["\']|["\']$', "", out)
     except Exception:
         pass
-    return text
+
+    # Fallback: apply deterministic grammar/style rule replacements when no LLM is available
+    updated = text
+    try:
+        rule_issues = detect_grammar_issues(text) + detect_style_issues(text)
+        for item in sorted(rule_issues, key=lambda x: x.get("offset", 0), reverse=True):
+            repl = item.get("replacement")
+            if isinstance(repl, str) and repl and not repl.startswith("Remove"):
+                start = item.get("offset", 0)
+                end = start + item.get("length", 0)
+                if 0 <= start <= end <= len(updated):
+                    updated = updated[:start] + repl + updated[end:]
+    except Exception:
+        pass
+    return updated
 
