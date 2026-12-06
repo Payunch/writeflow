@@ -7,6 +7,12 @@ import httpx
 from .config import settings
 from .rules import detect_grammar_issues, detect_style_issues
 
+try:
+    from spellchecker import SpellChecker
+    _SPELL = SpellChecker()
+except Exception:
+    _SPELL = None
+
 
 async def check_with_languagetool(text: str, lang: str = "en-US") -> List[Dict[str, Any]]:
     """Stage 1: Fast rule-based spelling & grammar check via LanguageTool + offline rules."""
@@ -46,6 +52,26 @@ async def check_with_languagetool(text: str, lang: str = "en-US") -> List[Dict[s
                     "rule_id": item.get("rule_id", item.get("category", "RULE")),
                 }
             )
+    except Exception:
+        pass
+
+    try:
+        if _SPELL is not None:
+            for match in re.finditer(r"\b[a-zA-Z]{2,}\b", text):
+                word = match.group(0)
+                low = word.lower()
+                if low not in _SPELL:
+                    corr = _SPELL.correction(low)
+                    if corr and corr != low:
+                        issues.append(
+                            {
+                                "offset": match.start(),
+                                "length": len(word),
+                                "message": f"Possible spelling mistake: '{word}'",
+                                "replacements": [corr],
+                                "rule_id": "SPELL_OFFLINE",
+                            }
+                        )
     except Exception:
         pass
 
