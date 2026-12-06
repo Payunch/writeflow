@@ -5,31 +5,51 @@ from typing import Any, Dict, List
 import httpx
 
 from .config import settings
+from .rules import detect_grammar_issues, detect_style_issues
 
 
 async def check_with_languagetool(text: str, lang: str = "en-US") -> List[Dict[str, Any]]:
-    """Stage 1: Fast rule-based spelling & grammar check via LanguageTool HTTP server."""
+    """Stage 1: Fast rule-based spelling & grammar check via LanguageTool + offline rules."""
+    issues: List[Dict[str, Any]] = []
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
             resp = await client.post(
                 settings.LANGUAGETOOL_URL,
                 data={"text": text, "language": lang},
             )
-            if resp.status_code != 200:
-                return []
-            matches = resp.json().get("matches", [])
-            return [
-                {
-                    "offset": m.get("offset", 0),
-                    "length": m.get("length", 0),
-                    "message": m.get("message", ""),
-                    "replacements": [r.get("value", "") for r in m.get("replacements", [])[:3]],
-                    "rule_id": m.get("rule", {}).get("id", ""),
-                }
-                for m in matches
-            ]
+            if resp.status_code == 200:
+                matches = resp.json().get("matches", [])
+                issues.extend(
+                    {
+                        "offset": m.get("offset", 0),
+                        "length": m.get("length", 0),
+                        "message": m.get("message", ""),
+                        "replacements": [r.get("value", "") for r in m.get("replacements", [])[:3]],
+                        "rule_id": m.get("rule", {}).get("id", ""),
+                    }
+                    for m in matches
+                )
     except Exception:
-        return []
+        pass
+
+    try:
+        for item in detect_grammar_issues(text) + detect_style_issues(text):
+            repl = item.get("replacement") or item.get("replacements") or []
+            if isinstance(repl, str):
+                repl = [repl] if repl and not repl.startswith("Remove") else []
+            issues.append(
+                {
+                    "offset": item.get("offset", 0),
+                    "length": item.get("length", 0),
+                    "message": item.get("message", ""),
+                    "replacements": repl[:3],
+                    "rule_id": item.get("rule_id", item.get("category", "RULE")),
+                }
+            )
+    except Exception:
+        pass
+
+    return issues
 
 
 async def rewrite_with_llm(text: str, mode: str = "fluent") -> str:

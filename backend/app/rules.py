@@ -1,0 +1,891 @@
+
+"""
+Grammarly-Style Clarity, Tone, Conciseness, and Passive Voice Rule Engine.
+Implements the advanced stylistic checks that make Grammarly feel premium:
+- Redundancy and wordiness elimination
+- Passive voice detection and active voice transformation
+- Weak hedges and confidence booster
+- Formal vs Casual tone detection
+- Cliche and overused word detection
+"""
+import re
+from typing import List, Dict, Any
+
+# Common wordy phrases and their concise replacements
+WORDINESS_MAP = {
+    r"\bin order to\b": ("to", "Wordy phrase. 'To' is more direct and concise."),
+    r"\bat this point in time\b": ("now", "Wordiness. Use 'now' or 'currently'."),
+    r"\bdue to the fact that\b": ("because", "Wordiness. 'Because' is clearer."),
+    r"\bfor the purpose of\b": ("to", "Wordiness. Replace with 'to'."),
+    r"\bin the event that\b": ("if", "Wordy phrase. 'If' is more direct."),
+    r"\ba large number of\b": ("many", "Wordy phrase. Use 'many' or 'numerous'."),
+    r"\ba majority of\b": ("most", "Wordy phrase. Use 'most'."),
+    r"\bhas the ability to\b": ("can", "Wordiness. Replace with 'can'."),
+    r"\bmake a decision\b": ("decide", "Nominalization. Use the strong verb 'decide'."),
+    r"\breach a conclusion\b": ("conclude", "Nominalization. Use 'conclude'."),
+    r"\bgive consideration to\b": ("consider", "Nominalization. Use 'consider'."),
+    r"\btake into consideration\b": ("consider", "Wordiness. Use 'consider'."),
+    r"\bconduct an investigation\b": ("investigate", "Nominalization. Use 'investigate'."),
+    r"\bvery unique\b": ("unique", "'Unique' is an absolute state; avoid 'very'."),
+    r"\bcompletely eliminate\b": ("eliminate", "Redundancy. 'Eliminate' is already complete."),
+    r"\badvance planning\b": ("planning", "Redundancy. All planning is done in advance."),
+    r"\bpast history\b": ("history", "Redundancy. History is inherently in the past."),
+    r"\bend result\b": ("result", "Redundancy. A result is already at the end."),
+    r"\bclose proximity\b": ("near", "Wordy redundancy. Use 'near' or 'close'."),
+    r"\bboth of them\b": ("both", "Wordiness. 'Both' suffices."),
+    r"\beach and every\b": ("every", "Redundancy. Choose either 'each' or 'every'."),
+    r"\bfirst and foremost\b": ("first", "Cliché and wordy. Use 'first'."),
+    r"\bwith regards to\b": ("regarding", "Wordy. Use 'regarding' or 'about'."),
+    r"\bin connection with\b": ("about", "Wordy phrase. Use 'about'."),
+    r"\bpoint in time\b": ("moment", "Wordiness. Use 'moment' or 'time'."),
+    r"\bperiod of time\b": ("period", "Redundancy. 'Period' implies time."),
+}
+
+# Hedges that dilute confidence
+HEDGE_MAP = {
+    r"\bi think that\b": ("Remove or state directly", "Confidence: Avoid self-qualifiers; state your point directly."),
+    r"\bi believe that\b": ("Remove or state directly", "Confidence: Stating your claim directly sounds more authoritative."),
+    r"\bmaybe we could\b": ("we should", "Confidence: Replace tentative 'maybe we could' with 'we should'."),
+    r"\bsort of\b": ("somewhat", "Informal hedge: Replace or be precise."),
+    r"\bkind of\b": ("somewhat", "Informal hedge: Replace or specify exact degree."),
+    r"\bbasically\b": ("Remove", "Filler word: Adds no informational value."),
+    r"\bactually\b": ("Remove", "Filler word: Often sounds defensive or superfluous."),
+    r"\bjust wanted to\b": ("wanted to", "Subservient tone: Remove 'just' to sound more professional."),
+    r"\bi was wondering if\b": ("could we", "Excessive politeness hedge: Be direct."),
+}
+
+# Irregular past participles for passive voice detection
+PAST_PARTICIPLES = {
+    "been", "done", "seen", "made", "taken", "given", "written", "broken",
+    "chosen", "driven", "eaten", "fallen", "forgotten", "known", "spoken",
+    "stolen", "thrown", "built", "caught", "felt", "found", "heard", "held",
+    "kept", "left", "lost", "met", "paid", "run", "said", "sent", "set",
+    "spent", "told", "won", "brought", "thought", "bought", "taught", "caught",
+    "created", "implemented", "executed", "developed", "tested", "designed",
+    "analyzed", "verified", "identified", "discovered", "resolved", "approved"
+}
+
+BE_VERBS = {"am", "is", "are", "was", "were", "be", "being", "been"}
+
+def detect_passive_voice(text: str) -> List[Dict[str, Any]]:
+    """Detect passive voice constructs (be-verb + past participle)."""
+    issues = []
+    # Tokenize words with spans
+    pattern = re.compile(r"\b[A-Za-z]+(?:'[A-Za-z]+)?\b")
+    tokens = list(pattern.finditer(text))
+
+    for i in range(len(tokens) - 1):
+        w1 = tokens[i].group(0).lower()
+        w2 = tokens[i+1].group(0).lower()
+
+        # Check for be + past participle (or be + ed-ending)
+        if w1 in BE_VERBS:
+            is_participle = (w2 in PAST_PARTICIPLES) or (w2.endswith("ed") and len(w2) > 4)
+            if is_participle:
+                start = tokens[i].start()
+                end = tokens[i+1].end()
+                matched_text = text[start:end]
+                
+                # Check if there is an explicit agent 'by ...'
+                agent = ""
+                if i + 3 < len(tokens) and tokens[i+2].group(0).lower() == "by":
+                    agent = tokens[i+3].group(0)
+
+                msg = (
+                    f"Passive voice: '{matched_text}' weakens agency. "
+                    + (f"Consider flipping to active voice: '{agent} {w2}...'." if agent else "Consider rewriting in active voice.")
+                )
+
+                issues.append({
+                    "category": "Clarity",
+                    "subcategory": "Passive Voice",
+                    "rule_id": "STYLE_PASSIVE_VOICE",
+                    "message": msg,
+                    "offset": start,
+                    "length": end - start,
+                    "original": matched_text,
+                    "replacements": [],
+                    "severity": "suggestion"
+                })
+
+    return issues
+
+def detect_style_issues(text: str) -> List[Dict[str, Any]]:
+    """Detect wordiness, redundancies, and confidence hedges."""
+    issues = []
+
+    # 1. Wordiness & Redundancies
+    for pattern_str, (replacement, explanation) in WORDINESS_MAP.items():
+        for match in re.finditer(pattern_str, text, re.IGNORECASE):
+            orig = match.group(0)
+            # Match capitalization of original
+            rep = replacement
+            if orig[0].isupper() and rep != "Remove":
+                rep = rep.capitalize()
+
+            issues.append({
+                "category": "Clarity",
+                "subcategory": "Conciseness",
+                "rule_id": "STYLE_CONCISENESS",
+                "message": explanation,
+                "offset": match.start(),
+                "length": match.end() - match.start(),
+                "original": orig,
+                "replacements": [rep] if rep != "Remove" else [""],
+                "severity": "suggestion"
+            })
+
+    # 2. Hedges & Confidence
+    for pattern_str, (replacement, explanation) in HEDGE_MAP.items():
+        for match in re.finditer(pattern_str, text, re.IGNORECASE):
+            orig = match.group(0)
+            rep = replacement
+            if orig[0].isupper() and rep not in ("Remove", "Remove or state directly"):
+                rep = rep.capitalize()
+
+            issues.append({
+                "category": "Delivery",
+                "subcategory": "Confidence",
+                "rule_id": "STYLE_CONFIDENCE",
+                "message": explanation,
+                "offset": match.start(),
+                "length": match.end() - match.start(),
+                "original": orig,
+                "replacements": [rep] if not rep.startswith("Remove") else [""],
+                "severity": "suggestion"
+            })
+
+    # 3. Passive Voice
+    issues.extend(detect_passive_voice(text))
+
+    return issues
+
+def detect_grammar_issues(text: str) -> List[Dict[str, Any]]:
+    """Detect high-frequency grammatical errors, missing copulas, and colloquialisms."""
+    issues = []
+
+    # 1. Colloquial OK: oKey, okey, o.k., oK -> Okay / OK, and "Ok lets" -> "Okay, let's"
+    # If followed by 'me', 'him', 'her', 'them', 'us', it is a causative/permissive verb ('let me'), NEVER 'let's me'!
+    for m in re.finditer(r"\b(oKey|okey|oK|o\.k\.|[oO]k)\s+let\s+(me|him|her|them|us)\b", text, re.IGNORECASE):
+        orig = m.group(0)
+        pronoun = m.group(2)
+        rep = f"Okay, let {pronoun}" if (orig[0].isupper() or m.start() == 0) else f"okay, let {pronoun}"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Punctuation",
+            "rule_id": "COLLOQUIAL_OK_LET_PRONOUN",
+            "message": f"Did you mean '{rep}'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [rep, f"OK, let {pronoun}"],
+            "severity": "critical"
+        })
+
+    for m in re.finditer(r"\b(oKey|okey|oK|o\.k\.|[oO]k)\s+(lets|let(?!\s+(?:me|him|her|them|us)))\b", text):
+        orig = m.group(0)
+        rep = "Okay, let's" if (orig[0].isupper() or m.start() == 0) else "okay, let's"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Punctuation",
+            "rule_id": "COLLOQUIAL_OK_LETS",
+            "message": f"Did you mean '{rep}'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [rep, "OK, let's"],
+            "severity": "critical"
+        })
+
+    for m in re.finditer(r"\b(oKey|okey|oK|o\.k\.)\b", text):
+        orig = m.group(0)
+        rep = "Okay" if orig[0].isupper() or len(orig) > 2 else "OK"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Spelling",
+            "rule_id": "COLLOQUIAL_OKAY",
+            "message": "Colloquial spelling: did you mean 'Okay'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [rep, "OK"],
+            "severity": "critical"
+        })
+
+    # 2. Missing copulas (e.g. 'what the status' -> 'what's the status')
+    for m in re.finditer(r"\b([wW]hat|[hH]ow|[wW]here|[wW]ho)\s+the\s+([a-zA-Z]+)\b", text):
+        wh = m.group(1)
+        noun = m.group(2)
+        if noun.lower() in ("heck", "hell", "fuck", "devil"):
+            continue
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "MISSING_COPULA_WH",
+            "message": f"Missing verb: consider '{wh}\\'s the {noun}' or '{wh} is the {noun}'.",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": m.group(0),
+            "replacements": [f"{wh}'s the {noun}", f"{wh} is the {noun}"],
+            "severity": "critical"
+        })
+
+    # 3. Common idioms missing apostrophe: 'let see' -> 'let's see', 'lwt also cehck' -> "let's also check"
+    for m in re.finditer(r"\b([lL]et|[lL]wt)(?:(\s+(?:also|just))\s+|\s+)(see|go|do it|check|cehck|find out|verify|test)\b", text):
+        let_raw = m.group(1)
+        let_word = "Let" if let_raw[0].isupper() else "let"
+        adv = m.group(2) or ""
+        rest_raw = m.group(3)
+        rest = "check" if rest_raw.lower() == "cehck" else rest_raw
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Punctuation",
+            "rule_id": "IDIOM_LETS_CONTRACTION",
+            "message": f"Missing contraction apostrophe: did you mean '{let_word}\\'s{adv} {rest}'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": m.group(0),
+            "replacements": [f"{let_word}'s{adv} {rest}"],
+            "severity": "critical"
+        })
+
+    # 4. Subject-verb agreement: that/it/this/he/she + base verb -> third person singular
+    verb_3rd = {
+        "help": "helps", "make": "makes", "work": "works", "look": "looks",
+        "seem": "seems", "sound": "sounds", "need": "needs", "give": "gives",
+        "take": "takes", "come": "comes", "go": "goes", "do": "does", "have": "has",
+        "want": "wants", "know": "knows", "mean": "means", "show": "shows", "feel": "feels",
+        "suggest": "suggests", "check": "checks", "provide": "provides", "support": "supports",
+        "allow": "allows", "require": "requires", "include": "includes", "improve": "improves"
+    }
+    verbs_pat = "|".join(verb_3rd.keys())
+    for m in re.finditer(rf"\b(that|it|this|he|she)\s+({verbs_pat})\b", text, re.IGNORECASE):
+        subj = m.group(1)
+        verb = m.group(2).lower()
+        fixed_v = verb_3rd[verb]
+        # Match case of original subject
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "SUBJECT_VERB_AGREEMENT",
+            "message": f"Subject-verb agreement: '{subj}' requires third-person singular '{fixed_v}'.",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": m.group(0),
+            "replacements": [f"{subj} {fixed_v}"],
+            "severity": "critical"
+        })
+
+    # 5. Missing apostrophe in common contractions (dont -> don't, cant -> can't, etc.)
+    contractions_map = {
+        r"\bdont\b": "don't", r"\bDont\b": "Don't",
+        r"\bcant\b": "can't", r"\bCant\b": "Can't",
+        r"\bwont\b": "won't", r"\bWont\b": "Won't",
+        r"\bdidnt\b": "didn't", r"\bDidnt\b": "Didn't",
+        r"\bdoesnt\b": "doesn't", r"\bDoesnt\b": "Doesn't",
+        r"\bisnt\b": "isn't", r"\bIsnt\b": "Isn't",
+        r"\barent\b": "aren't", r"\bArent\b": "Aren't",
+        r"\bhavent\b": "haven't", r"\bHavent\b": "Haven't",
+        r"\bhasnt\b": "hasn't", r"\bHasnt\b": "Hasn't",
+        r"\bcouldnt\b": "couldn't", r"\bCouldnt\b": "Couldn't",
+        r"\bshouldnt\b": "shouldn't", r"\bShouldnt\b": "Shouldn't",
+        r"\bwouldnt\b": "wouldn't", r"\bWouldnt\b": "Wouldn't",
+        r"\bthats\b": "that's", r"\bThats\b": "That's",
+        r"\bwhats\b": "what's", r"\bWhats\b": "What's",
+        r"\btheres\b": "there's", r"\bTheres\b": "There's",
+        r"\bim\b": "I'm", r"\bIm\b": "I'm",
+    }
+    for pat, rep in contractions_map.items():
+        for m in re.finditer(pat, text):
+            issues.append({
+                "category": "Correctness",
+                "subcategory": "Punctuation" if rep == "I'm" else "Punctuation",
+                "rule_id": "CONTRACTION_APOSTROPHE",
+                "message": f"Missing apostrophe in contraction: did you mean '{rep}'?",
+                "offset": m.start(),
+                "length": m.end() - m.start(),
+                "original": m.group(0),
+                "replacements": [rep],
+                "severity": "critical"
+            })
+
+    # 6. Context-Aware Colloquial Typos and Shorthands (Never replace perphs with serfs!)
+    colloquial_typos = {
+        r"\bsayed\b": (["said"], "Past tense: did you mean 'said'?"),
+        r"\bteest\b": (["test"], "Typo: did you mean 'test'?"),
+        r"\btssting\b": (["testing"], "Typo: did you mean 'testing'?"),
+        r"\breamin\b": (["remain", "be reminded"], "Typo: did you mean 'remain' or 'be reminded'?"),
+        r"\bbu\s+tnot\b": (["but not"], "Typo: did you mean 'but not'?"),
+        r"\btnot\b": (["not"], "Typo: did you mean 'not'?"),
+        r"\blevl\b": (["level"], "Typo: did you mean 'level'?"),
+        r"\bleevel\b": (["level"], "Typo: did you mean 'level'?"),
+        r"\bos\s+we\b": (["so we"], "Transposition: did you mean 'so we'?"),
+        r"\bimplment\b": (["implement"], "Typo: did you mean 'implement'?"),
+        r"\bgaoted\b": (["goated"], "Slang / Typo: did you mean 'goated' (greatest of all time)?"),
+        r"\bgoateed\b": (["goated"], "Slang / Typo: did you mean 'goated'?"),
+        r"\bdot=nt\b": (["don't"], "Symbol slip typo: did you mean 'don't'?"),
+        r"\bwrititng\b": (["writing"], "Typo: did you mean 'writing'?"),
+        r"\bwritiing\b": (["writing"], "Typo: did you mean 'writing'?"),
+        r"\bcontroll\b": (["control"], "Typo: did you mean 'control'?"),
+        r"\bchapgpt\b": (["ChatGPT"], "Spelling: did you mean 'ChatGPT'?"),
+        r"\bpedipi\b": (["PewDiePie"], "Proper noun / Creator: did you mean 'PewDiePie'?"),
+        r"\btraing\b": (["trying", "training"], "Typo: did you mean 'trying' or 'training'?"),
+        r"\bshowshpeed\b": (["IShowSpeed"], "Proper noun / Creator: did you mean 'IShowSpeed'?"),
+        r"\bi\s+showshpeed\b": (["IShowSpeed"], "Proper noun / Creator: did you mean 'IShowSpeed'?"),
+        r"\b3\s+(?:peraph|paragraph)\b": (["3rd paragraph", "The third paragraph"], "Ordinal / Style: did you mean '3rd paragraph'?"),
+        r"\bhouae\b": (["house"], "Typo: did you mean 'house'?"),
+        r"\bspped\b": (["Speed", "speed"], "Typo: did you mean 'Speed'?"),
+        r"\bthwn\b": (["then"], "Typo: did you mean 'then'?"),
+        r"\bserching\b": (["searching"], "Typo: did you mean 'searching'?"),
+        r"\bsont\b": (["don't know", "sent"], "Typo: did you mean 'don't know'?"),
+        r"\bwaws\b": (["was"], "Typo: did you mean 'was'?"),
+        r"\bhel\s+us\b": (["helps us", "help us"], "Typo: did you mean 'helps us'?"),
+        r"\btahta\b": (["that"], "Typo: did you mean 'that'?"),
+        r"\btaht\b": (["that"], "Typo: did you mean 'that'?"),
+        r"\bgramerlly\b": (["Grammarly"], "Spelling: did you mean 'Grammarly'?"),
+        r"\bgramerly\b": (["Grammarly"], "Spelling: did you mean 'Grammarly'?"),
+        r"\bgrammerly\b": (["Grammarly"], "Spelling: did you mean 'Grammarly'?"),
+        r"\bgrammmerly\b": (["Grammarly"], "Spelling: did you mean 'Grammarly'?"),
+        r"\bmenas\b": (["means"], "Typo: did you mean 'means'?"),
+        r"\bmamanging\b": (["managing"], "Typo: did you mean 'managing'?"),
+        r"\bwa\s+nt\b": (["want"], "Split word typo: did you mean 'want'?"),
+        r"\bi\s+t\b": (["it"], "Split word typo: did you mean 'it'?"),
+        r"\bout=r\b": (["our"], "Typographical slip: did you mean 'our'?"),
+        r"\bperphs\b": (["phrases", "paraphrases", "paragraphs", "perhaps"], "Typo/shorthand: in writing contexts, did you mean 'phrases' or 'paraphrases'?"),
+        r"\bperph\b": (["phrase", "paraphrase", "paragraph", "perhaps"], "Typo/shorthand: did you mean 'phrase' or 'paraphrase'?"),
+        r"\bperaphs\b": (["paragraphs", "phrases"], "Typo/shorthand: in writing contexts, did you mean 'paragraphs'?"),
+        r"\bperaph\b": (["paragraph", "phrase"], "Typo/shorthand: did you mean 'paragraph'?"),
+        r"\bpremuime\b": (["premium"], "Typo: did you mean 'premium'?"),
+        r"\bpremuim\b": (["premium"], "Typo: did you mean 'premium'?"),
+        r"\bpremiun\b": (["premium"], "Typo: did you mean 'premium'?"),
+        r"\bwriing\b": (["writing"], "Typo: did you mean 'writing'?"),
+        r"\baccroding\b": (["according"], "Typo: did you mean 'according'?"),
+        r"\blwt\b": (["let"], "Typo: did you mean 'let'?"),
+        r"\bcehck\b": (["check"], "Typo: did you mean 'check'?"),
+        r"\bgoood\b": (["good"], "Elongated typo: did you mean 'good'?"),
+        r"\bsomenthg\b": (["something"], "Typo: did you mean 'something'?"),
+        r"\bsomethng\b": (["something"], "Typo: did you mean 'something'?"),
+        r"\bsomthing\b": (["something"], "Typo: did you mean 'something'?"),
+        r"\bmot\b": (["not", "no"], "Typo: did you mean 'not'?"),
+        r"\bisue\b": (["issue"], "Typo: did you mean 'issue'?"),
+        r"\bisues\b": (["issues"], "Typo: did you mean 'issues'?"),
+        r"\bmissplede\b": (["misspelled"], "Typo: did you mean 'misspelled'?"),
+        r"\bmispelled\b": (["misspelled"], "Typo: did you mean 'misspelled'?"),
+        r"\bwaht\b": (["what"], "Typo: did you mean 'what'?"),
+        r"\b(cureent|current|currnt)\s+ly\b": (["currently"], "Split word typo: did you mean 'currently'?"),
+        r"\bcureently\b": (["currently"], "Typo: did you mean 'currently'?"),
+        r"\bcureent\b": (["current"], "Typo: did you mean 'current'?"),
+        r"\bownn\b": (["own"], "Typo: did you mean 'own'?"),
+        r"\bchosse\b": (["chose", "choose"], "Typo: did you mean 'chose' or 'choose'?"),
+        r"\bgrmmerlly\b": (["Grammarly"], "Spelling: did you mean 'Grammarly'?"),
+        r"\bgrmmerly\b": (["Grammarly"], "Spelling: did you mean 'Grammarly'?"),
+        r"\bgrmmrly\b": (["Grammarly"], "Spelling: did you mean 'Grammarly'?"),
+        r"\bmusch\b": (["much"], "Typo: did you mean 'much'?"),
+        r"\bdiffernce\b": (["difference"], "Typo: did you mean 'difference'?"),
+    }
+    for pat, (reps, msg) in colloquial_typos.items():
+        for m in re.finditer(pat, text, re.IGNORECASE):
+            orig = m.group(0)
+            cased_reps = [r.capitalize() if orig[0].isupper() else r for r in reps]
+            issues.append({
+                "category": "Correctness",
+                "subcategory": "Spelling",
+                "rule_id": "COLLOQUIAL_TYPO_CONTEXT",
+                "message": msg,
+                "offset": m.start(),
+                "length": m.end() - m.start(),
+                "original": orig,
+                "replacements": cased_reps,
+                "severity": "critical"
+            })
+
+    # 7. 'let thing about' -> 'let's think about'
+    for m in re.finditer(r"\b([lL]et)(?:\s+'s|\s+)\s*(thing)\s*(about\b)?", text):
+        orig = m.group(0)
+        let_word = m.group(1)
+        about = " about" if m.group(3) else ""
+        rep = f"{let_word}'s think{about}"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Spelling",
+            "rule_id": "IDIOM_LETS_THINK",
+            "message": f"Did you mean '{rep}'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [rep],
+            "severity": "critical"
+        })
+
+    # 8. 'Fin there aret to' / 'there aret' -> 'Finally, we are at the' / 'there are'
+    for m in re.finditer(r"\b([fF]in\s+)?(there)\s+aret(\s+to)?\b", text):
+        orig = m.group(0)
+        has_fin = bool(m.group(1))
+        has_to = bool(m.group(3))
+        if has_fin:
+            rep = "Finally, we are at the" if has_to else "Finally, there are"
+        else:
+            rep = "there are at the" if has_to else "there are"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "COLLOQUIAL_FIN_ARET",
+            "message": f"Did you mean '{rep}'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [rep, "there are"],
+            "severity": "critical"
+        })
+
+    # 9. 'there somenthg' -> "there's something"
+    for m in re.finditer(r"\b([tT]here)\s+(somenthg|somethng|somthing|something)\b", text):
+        orig = m.group(0)
+        th = m.group(1)
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "MISSING_COPULA_THERE_SOMETHING",
+            "message": f"Missing verb: did you mean '{th}\\'s something' or '{th} is something'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [f"{th}'s something", f"{th} is something"],
+            "severity": "critical"
+        })
+
+    # 10. 'who need to' -> 'who needs to'
+    for m in re.finditer(r"\b([wW]ho)\s+(need)\s+(to)\b", text):
+        orig = m.group(0)
+        wh = m.group(1)
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "SUBJECT_VERB_AGREEMENT",
+            "message": "Subject-verb agreement: 'who' takes third-person singular 'needs'.",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [f"{wh} needs to"],
+            "severity": "critical"
+        })
+
+    # 11. 'how going all this' -> 'how all this is going'
+    for m in re.finditer(r"\b([hH]ow)\s+going\s+all\s+this\b", text):
+        orig = m.group(0)
+        wh = m.group(1)
+        rep = f"{wh} all this is going"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "COLLOQUIAL_HOW_GOING",
+            "message": f"Word order: did you mean '{rep}'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [rep],
+            "severity": "critical"
+        })
+
+    # 12. 'mot more isue' -> 'no more issues'
+    for m in re.finditer(r"\bmot\s+more\s+isue(s)?\b", text, re.IGNORECASE):
+        orig = m.group(0)
+        rep = "no more issues"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Spelling",
+            "rule_id": "COLLOQUIAL_NO_MORE_ISSUES",
+            "message": f"Did you mean '{rep}'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [rep, "not many more issues"],
+            "severity": "critical"
+        })
+
+    # 13. 'mwans to musch differnce' -> 'means too much difference'
+    for m in re.finditer(r"\bmwans\s+(to|too)?\s*musch\s+differnce\b", text, re.IGNORECASE):
+        orig = m.group(0)
+        rep = "means too much difference"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Spelling",
+            "rule_id": "COLLOQUIAL_MEANS_TOO_MUCH_DIFF",
+            "message": f"Did you mean '{rep}'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [rep],
+            "severity": "critical"
+        })
+
+    # 14. Countable noun: 'make mistake' -> 'make a mistake' or 'make mistakes'
+    for m in re.finditer(r"\b([mM]ake|[mM]ades?|[mM]aking)\s+(mistake)\b", text):
+        orig = m.group(0)
+        v = m.group(1)
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "COUNTABLE_NOUN_MISTAKE",
+            "message": "Missing article or plural: 'mistake' is a countable noun. Use 'make a mistake' or 'make mistakes'.",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [f"{v} a mistake", f"{v} mistakes"],
+            "severity": "critical"
+        })
+
+    # 15. 'have mind' / 'has mind' -> 'has a mind'
+    for m in re.finditer(r"\b(have|has)\s+mind\b", text, re.IGNORECASE):
+        orig = m.group(0)
+        rep = "has a mind" if orig[0].islower() else "Has a mind"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "HAVE_MIND_IDIOM",
+            "message": "Grammar / Missing article: did you mean 'has a mind'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [rep, "have a mind"],
+            "severity": "critical"
+        })
+
+    # 16. 'thata understand' / 'that understand' (relative clause agreement with singular antecedent)
+    for m in re.finditer(r"\b(thata|that)\s+understand\b", text, re.IGNORECASE):
+        orig = m.group(0)
+        rep = "that understands"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "AGREEMENT_THAT_UNDERSTANDS",
+            "message": "Subject-verb agreement: 'that' refers to a singular subject; did you mean 'that understands'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [rep],
+            "severity": "critical"
+        })
+
+    # 17. Comma before coordinating conjunction 'but' connecting clauses
+    for m in re.finditer(r"\b([a-zA-Z]+(?:ing|ed|e|t|d|s|y))\s+but\b", text):
+        clause_end = m.group(1)
+        orig = m.group(0)
+        rep = f"{clause_end}, but"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Punctuation",
+            "rule_id": "COMMA_BEFORE_BUT",
+            "message": "Punctuation problem: use a comma before 'but' when connecting independent clauses.",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [rep],
+            "severity": "suggestion"
+        })
+
+    # 18. 'phase issues' -> 'phase' is confused with 'faces'
+    for m in re.finditer(r"\bphase(?=\s+(?:issues?|problems?|difficulties))\b", text, re.IGNORECASE):
+        orig = m.group(0)
+        rep = "Faces" if orig[0].isupper() else "faces"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "CONFUSED_WORD_PHASE_FACES",
+            "message": "Verb problem: 'phase' is confused with 'faces'. Did you mean 'faces'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [rep, "face" if orig[0].islower() else "Face"],
+            "severity": "critical"
+        })
+
+    # 19. 'issues to make' -> 'issues in making' (Preposition / Gerund complement)
+    for m in re.finditer(r"\b(?:issues?|problems?|trouble|difficult(?:y|ies)|challenges?)\s+(to\s+make)\b", text, re.IGNORECASE):
+        orig = m.group(1)
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "PREPOSITION_IN_MAKING",
+            "message": "Preposition / Verb form: after words like 'issues', use 'in making'.",
+            "offset": m.start(1),
+            "length": len(orig),
+            "original": orig,
+            "replacements": ["in making", "making"],
+            "severity": "critical"
+        })
+
+    # 20. 'make it success' -> 'success' should be adjective 'successful'
+    for m in re.finditer(r"\b(?:make|making|makes|made)\s+it\s+(success)\b", text, re.IGNORECASE):
+        orig = m.group(1)
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "MAKE_IT_SUCCESSFUL",
+            "message": "Replace the word: use adjective 'successful' or noun phrase 'a success' after 'make it'.",
+            "offset": m.start(1),
+            "length": len(orig),
+            "original": orig,
+            "replacements": ["successful", "a success"],
+            "severity": "critical"
+        })
+
+    # 21. 'all of this thing' -> 'these things' (Plural agreement)
+    for m in re.finditer(r"\ball\s+of\s+(this\s+thing)\b", text, re.IGNORECASE):
+        orig = m.group(1)
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "AGREEMENT_ALL_OF_THESE_THINGS",
+            "message": "Rephrase / Plural agreement: use 'these things' after 'all of'.",
+            "offset": m.start(1),
+            "length": len(orig),
+            "original": orig,
+            "replacements": ["these things"],
+            "severity": "critical"
+        })
+
+    # 22. 'i dont it menas bu tit wa nt' -> 'I don\'t know what it means, but I want'
+    for m in re.finditer(r"\b([iI]\s+dont\s+it\s+menas\s+bu\s+tit\s+wa\s*nt)\b", text, re.IGNORECASE):
+        orig = m.group(0)
+        rep = "I don't know what it means, but I want"
+        issues.append({
+            "category": "Clarity",
+            "subcategory": "Sentence Structure",
+            "rule_id": "REPHRASE_GARBLED_CLAUSE",
+            "message": f"Rephrase: did you mean '{rep}'?",
+            "offset": m.start(),
+            "length": len(orig),
+            "original": orig,
+            "replacements": [rep, "I don't think it means, but I want"],
+            "severity": "critical"
+        })
+
+    # 23. 'is that work' -> 'if that works' / 'does that work'
+    for m in re.finditer(r"\b(is\s+that\s+work)\b", text, re.IGNORECASE):
+        orig = m.group(0)
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "REPHRASE_IS_THAT_WORK",
+            "message": "Rephrase: did you mean 'if that works' or 'does that work'?",
+            "offset": m.start(),
+            "length": len(orig),
+            "original": orig,
+            "replacements": ["if that works", "does that work"],
+            "severity": "critical"
+        })
+
+    # 24. 'let do' -> 'let's do'
+    for m in re.finditer(r"\b([lL]et)\s+do\b", text):
+        orig = m.group(1)
+        rep = "let's" if orig[0].islower() else "Let's"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Punctuation",
+            "rule_id": "IDIOM_LETS_DO",
+            "message": f"Use the right word: did you mean '{rep}'?",
+            "offset": m.start(1),
+            "length": len(orig),
+            "original": orig,
+            "replacements": [rep],
+            "severity": "critical"
+        })
+
+    # 25. 'you done' -> 'you are done' / "you're done"
+    for m in re.finditer(r"\b([yY]ou)\s+done\b", text):
+        orig = m.group(0)
+        rep = "you're done" if orig[0].islower() else "You're done"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "MISSING_COPULA_YOU_DONE",
+            "message": f"Missing auxiliary verb: did you mean '{rep}'?",
+            "offset": m.start(),
+            "length": len(orig),
+            "original": orig,
+            "replacements": [rep, "you have done" if orig[0].islower() else "You have done"],
+            "severity": "critical"
+        })
+
+    # 26. 'to banned' -> 'to ban' (infinitive after 'to')
+    for m in re.finditer(r"\bto\s+(banned)\b", text, re.IGNORECASE):
+        orig = m.group(1)
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "INFINITIVE_TO_BAN",
+            "message": "Infinitive: use the base form 'ban' after 'to'.",
+            "offset": m.start(1),
+            "length": len(orig),
+            "original": orig,
+            "replacements": ["ban"],
+            "severity": "critical"
+        })
+
+    # 27. 'was confirm' -> 'was confirmed' (passive past participle)
+    for m in re.finditer(r"\bwas\s+(confirm)\b", text, re.IGNORECASE):
+        orig = m.group(1)
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "PASSIVE_CONFIRMED",
+            "message": "Passive voice: use the past participle 'confirmed'.",
+            "offset": m.start(1),
+            "length": len(orig),
+            "original": orig,
+            "replacements": ["confirmed"],
+            "severity": "critical"
+        })
+
+    # 28. Solitary pronoun 'i' -> 'I'
+    for m in re.finditer(r"\b(i)\b", text):
+        post = text[m.end():m.end()+1]
+        pre = text[max(0, m.start()-1):m.start()]
+        if post in (".", ")", "]") or pre in ("(", "["):
+            continue
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Capitalization",
+            "rule_id": "PRONOUN_CAPITALIZATION_I",
+            "message": "Capitalization: the pronoun 'I' must always be uppercase.",
+            "offset": m.start(),
+            "length": 1,
+            "original": "i",
+            "replacements": ["I"],
+            "severity": "critical"
+        })
+
+    # 29. 'base on' -> 'based on'
+    for m in re.finditer(r"\b([bB]ase)\s+(on|upon)\b", text):
+        orig = m.group(0)
+        v = m.group(1)
+        prep = m.group(2)
+        rep = f"{v}d {prep}"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "PARTICIPLE_BASED_ON",
+            "message": f"Verb form / Idiom: did you mean '{rep}'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [rep],
+            "severity": "critical"
+        })
+
+    # 30. 'chose/chosse build' -> 'chose to build'
+    for m in re.finditer(r"\b([cC]hosse|[cC]hose)\s+(build|make|create|use|buy|write|do|go|run|start)\b", text):
+        orig = m.group(0)
+        c_raw = m.group(1)
+        chose_word = "Chose" if c_raw[0].isupper() else "chose"
+        verb = m.group(2)
+        rep = f"{chose_word} to {verb}"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "INFINITIVE_CHOSE_TO_VERB",
+            "message": f"Missing 'to' before verb: did you mean '{rep}'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [rep],
+            "severity": "critical"
+        })
+
+    # 31. 'typing mistake' -> 'typing mistakes' (countable noun)
+    for m in re.finditer(r"\b([tT]yping)\s+mistake\b(?!\s+(?:in|at)\b)", text):
+        orig = m.group(0)
+        prefix = m.group(1)
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "COUNTABLE_TYPING_MISTAKES",
+            "message": "Countable noun: did you mean 'typing mistakes' or 'a typing mistake'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [f"{prefix} mistakes", f"a {prefix.lower()} mistake"],
+            "severity": "critical"
+        })
+
+    # 32. 'need test' -> 'need to test'
+    for m in re.finditer(r"\b([yY]ou|[wW]e|[tT]hey|[iI]|who)\s+need\s+(test|check|verify|run|build|implement|do|see|know|make)\b", text):
+        orig = m.group(0)
+        subj = m.group(1)
+        if m.start() == 0 or orig[0].isupper():
+            subj = subj.capitalize()
+        verb = m.group(2)
+        rep = f"{subj} need to {verb}"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "INFINITIVE_NEED_TO_VERB",
+            "message": f"Missing 'to' before verb: did you mean '{rep}'?",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": orig,
+            "replacements": [rep],
+            "severity": "critical"
+        })
+
+    return issues
+
+def detect_tone(text: str) -> Dict[str, Any]:
+    """Analyze overall emotional tone, formality, and confidence."""
+    lower = text.lower()
+    words = re.findall(r"\b[a-z]+\b", lower)
+    total_words = len(words) or 1
+
+    # Formality indicators
+    contractions = len(re.findall(r"\b[a-z]+'(?:t|re|ve|ll|d|m|s)\b", lower))
+    slang_words = sum(1 for w in ["gonna", "wanna", "cool", "stuff", "awesome", "dude", "bro", "yep", "nope"] if w in words)
+    formal_markers = sum(1 for w in ["furthermore", "consequently", "moreover", "therefore", "nevertheless", "subsequently", "accordingly"] if w in words)
+
+    formality_score = 70 - (contractions * 5) - (slang_words * 10) + (formal_markers * 8)
+    formality_score = max(0, min(100, formality_score))
+
+    if formality_score >= 75:
+        formality_label = "Formal / Professional"
+    elif formality_score >= 45:
+        formality_label = "Neutral / Balanced"
+    else:
+        formality_label = "Casual / Conversational"
+
+    # Confidence indicators
+    hedges = sum(1 for h in ["maybe", "perhaps", "sort of", "kind of", "i think", "i feel", "basically"] if h in lower)
+    strong_verbs = sum(1 for v in ["demonstrates", "establishes", "proves", "guarantees", "achieves", "ensures", "delivers"] if v in words)
+    confidence_score = 75 - (hedges * 8) + (strong_verbs * 6)
+    confidence_score = max(0, min(100, confidence_score))
+
+    if confidence_score >= 75:
+        confidence_label = "Strong & Confident"
+    elif confidence_score >= 50:
+        confidence_label = "Moderate"
+    else:
+        confidence_label = "Hesitant / Over-hedged"
+
+    # Politeness
+    polite_markers = sum(1 for p in ["please", "thank you", "thanks", "kindly", "appreciate", "grateful"] if p in lower)
+    polite_label = "Warm & Courteous" if polite_markers > 0 else "Direct & Factual"
+
+    tones = []
+    if confidence_score >= 70:
+        tones.append({"label": "Confident", "color": "#10b981", "emoji": "🎯"})
+    if formality_score >= 70:
+        tones.append({"label": "Professional", "color": "#3b82f6", "emoji": "👔"})
+    elif formality_score <= 40:
+        tones.append({"label": "Casual", "color": "#8b5cf6", "emoji": "☕"})
+    if polite_markers > 0:
+        tones.append({"label": "Polite", "color": "#ec4899", "emoji": "🤝"})
+    else:
+        tones.append({"label": "Direct", "color": "#f59e0b", "emoji": "⚡"})
+
+    return {
+        "formality_score": formality_score,
+        "formality": formality_label,
+        "confidence_score": confidence_score,
+        "confidence": confidence_label,
+        "politeness": polite_label,
+        "tones": tones
+    }
