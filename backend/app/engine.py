@@ -10,7 +10,7 @@ from .config import settings
 async def check_with_languagetool(text: str, lang: str = "en-US") -> List[Dict[str, Any]]:
     """Stage 1: Fast rule-based spelling & grammar check via LanguageTool HTTP server."""
     try:
-        async with httpx.AsyncClient(timeout=3.0) as client:
+        async with httpx.AsyncClient(timeout=8.0) as client:
             resp = await client.post(
                 settings.LANGUAGETOOL_URL,
                 data={"text": text, "language": lang},
@@ -46,6 +46,24 @@ async def rewrite_with_llm(text: str, mode: str = "fluent") -> str:
         f"Text:\n{text}"
     )
     try:
+        if settings.LLM_API_KEY:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.post(
+                    settings.LLM_API_URL,
+                    headers={"Authorization": f"Bearer {settings.LLM_API_KEY}"},
+                    json={
+                        "model": settings.LLM_MODEL,
+                        "messages": [{"role": "user", "content": prompt}],
+                        "temperature": 0.15,
+                        "max_tokens": 512,
+                    },
+                )
+                if resp.status_code == 200:
+                    choices = resp.json().get("choices", [])
+                    if choices:
+                        out = choices[0].get("message", {}).get("content", "").strip()
+                        if out:
+                            return re.sub(r'^["\']|["\']$', "", out)
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(
                 settings.OLLAMA_URL,

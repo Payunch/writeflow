@@ -15,6 +15,9 @@ class Settings(BaseSettings):
     LANGUAGETOOL_URL: str = "http://127.0.0.1:8010/v2/check"
     OLLAMA_URL: str = "http://127.0.0.1:11434/api/generate"
     OLLAMA_MODEL: str = "qwen2.5:3b"
+    LLM_API_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+    LLM_API_KEY: str = ""
+    LLM_MODEL: str = "gemini-2.5-flash"
 
     MAX_TEXT_LENGTH: int = 5000
     CORS_ORIGINS: list[str] = ["*"]
