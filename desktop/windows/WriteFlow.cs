@@ -158,6 +158,74 @@ namespace WriteFlowWindows
                 });
             }
 
+            // 5b. Double spaces ("it  didn't" -> "it didn't")
+            foreach (Match m in Regex.Matches(text, @"(?<=\S) {2,}(?=\S)"))
+            {
+                issues.Add(new LocalIssue
+                {
+                    Category = "Correctness",
+                    Message = "Extra space.",
+                    Offset = m.Index,
+                    Length = m.Length,
+                    Original = m.Value,
+                    Replacement = " "
+                });
+            }
+
+            // 5c. Missing 'what' in "that was I/we/they..." -> "that was what I..."
+            foreach (Match m in Regex.Matches(text, @"\b(that\s+was)\s+(I|we|they|he|she|you)\b", RegexOptions.IgnoreCase))
+            {
+                string rep = m.Groups[1].Value + " what " + m.Groups[2].Value;
+                issues.Add(new LocalIssue
+                {
+                    Category = "Correctness",
+                    Message = "Missing word: '" + rep + "'.",
+                    Offset = m.Index,
+                    Length = m.Length,
+                    Original = m.Value,
+                    Replacement = rep
+                });
+            }
+
+            // 5d. Run-on clause before "I know / I need / We need"
+            foreach (Match m in Regex.Matches(text, @"\b([a-z]{3,})\s+(I\s+(?:know|need|want|think)|We\s+(?:need|have|haven't))\b"))
+            {
+                string rep = m.Groups[1].Value + ". " + m.Groups[2].Value;
+                if (!Overlaps(issues, m.Index, m.Length))
+                {
+                    issues.Add(new LocalIssue
+                    {
+                        Category = "Clarity",
+                        Message = "Run-on sentence: split with a period ('" + rep + "').",
+                        Offset = m.Index,
+                        Length = m.Length,
+                        Original = m.Value,
+                        Replacement = rep
+                    });
+                }
+            }
+
+            // 5e. Missing comma before coordinating 'but' / 'so' between clauses
+            foreach (Match m in Regex.Matches(text, @"(?<=\b[a-zA-Z]{2,}\s+)([a-zA-Z]{2,})\s+(but|so)\b(?=\s+[a-zA-Z])"))
+            {
+                string w1 = m.Groups[1].Value;
+                string conj = m.Groups[2].Value;
+                if (w1.Equals("not", StringComparison.OrdinalIgnoreCase) || w1.Equals("is", StringComparison.OrdinalIgnoreCase)) continue;
+                string rep = w1 + ", " + conj;
+                if (!Overlaps(issues, m.Index, m.Length))
+                {
+                    issues.Add(new LocalIssue
+                    {
+                        Category = "Correctness",
+                        Message = "Add comma before '" + conj + "': '" + rep + "'.",
+                        Offset = m.Index,
+                        Length = m.Length,
+                        Original = m.Value,
+                        Replacement = rep
+                    });
+                }
+            }
+
             // 6. Common typos & missing apostrophes
             foreach (Match m in Regex.Matches(text, @"\b[a-zA-Z]{2,}\b"))
             {
@@ -745,7 +813,7 @@ namespace WriteFlowWindows
             btnClose.Click += (s, e) => form.Close();
             bottom.Controls.Add(btnClose);
 
-            var btnAi = new Button { Text = "✨ AI Rewrite", Width = 105, Height = 28, BackColor = Color.FromArgb(56, 189, 248), ForeColor = Color.FromArgb(2, 6, 23), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) };
+            var btnAi = new Button { Text = "✨ AI Rewrite", Width = 128, Height = 28, BackColor = Color.FromArgb(56, 189, 248), ForeColor = Color.FromArgb(2, 6, 23), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) };
             btnAi.Click += (s, e) =>
             {
                 try
