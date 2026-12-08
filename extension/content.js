@@ -6,6 +6,7 @@
   let shadow = null;
   let badgeBtn = null;
   let panel = null;
+  let overlay = null;
   let panelOpen = false;
 
   function ensureUI() {
@@ -67,11 +68,22 @@
         }
         .rep-btn:hover { background: rgba(16,185,129,0.3); }
         .empty { font-size: 12px; color: #94a3b8; padding: 6px 0; }
+        .overlay {
+          position: fixed; pointer-events: none; display: none;
+          overflow: hidden; white-space: pre-wrap; word-wrap: break-word;
+          color: transparent; background: transparent;
+        }
+        .mk { color: transparent; border-radius: 2px; }
+        .mk-Spelling, .mk-Correctness { border-bottom: 2px wavy #f43f5e; background: rgba(244,63,94,0.12); }
+        .mk-Clarity { border-bottom: 2px wavy #38bdf8; background: rgba(56,189,248,0.12); }
+        .mk-Style { border-bottom: 2px wavy #f59e0b; background: rgba(245,158,11,0.12); }
       </style>
+      <div class="overlay"></div>
       <button class="badge" type="button"><span class="dot">W</span><span class="lbl">✓</span></button>
       <div class="panel"></div>
     `;
     document.documentElement.appendChild(host);
+    overlay = shadow.querySelector(".overlay");
     badgeBtn = shadow.querySelector(".badge");
     panel = shadow.querySelector(".panel");
 
@@ -106,8 +118,54 @@
     return false;
   }
 
+  function escapeHtml(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function renderInlineUnderlines() {
+    if (!overlay || !activeEl || activeEl.tagName !== "TEXTAREA") {
+      if (overlay) overlay.style.display = "none";
+      return;
+    }
+    const issues = currentData?.issues || [];
+    const rect = activeEl.getBoundingClientRect();
+    if (!issues.length || rect.width === 0 || rect.height === 0) {
+      overlay.style.display = "none";
+      return;
+    }
+    const cs = window.getComputedStyle(activeEl);
+    overlay.style.top = `${rect.top}px`;
+    overlay.style.left = `${rect.left}px`;
+    overlay.style.width = `${rect.width}px`;
+    overlay.style.height = `${rect.height}px`;
+    overlay.style.padding = cs.padding;
+    overlay.style.font = cs.font;
+    overlay.style.lineHeight = cs.lineHeight;
+    overlay.style.letterSpacing = cs.letterSpacing;
+    overlay.style.borderRadius = cs.borderRadius;
+
+    const text = activeEl.value || "";
+    const sorted = [...issues].filter((i) => i.length > 0).sort((a, b) => a.offset - b.offset);
+    let html = "";
+    let cursor = 0;
+    for (const iss of sorted) {
+      const start = Math.max(cursor, iss.offset);
+      const end = Math.min(text.length, iss.offset + iss.length);
+      if (start >= end) continue;
+      html += escapeHtml(text.slice(cursor, start));
+      html += `<span class="mk mk-${iss.category || "Correctness"}">${escapeHtml(text.slice(start, end))}</span>`;
+      cursor = end;
+    }
+    html += escapeHtml(text.slice(cursor));
+    overlay.innerHTML = html;
+    overlay.scrollTop = activeEl.scrollTop;
+    overlay.scrollLeft = activeEl.scrollLeft;
+    overlay.style.display = "block";
+  }
+
   function positionUI() {
     if (!activeEl || !badgeBtn) return;
+    renderInlineUnderlines();
     const rect = activeEl.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) {
       badgeBtn.style.display = "none";
