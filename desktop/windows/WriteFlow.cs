@@ -39,6 +39,19 @@ namespace WriteFlowWindows
 
     public static class LocalOfflineEngine
     {
+        private static System.Windows.Controls.TextBox _spellBox;
+        private static readonly HashSet<string> TechWhitelist = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "WriteFlow", "GitHub", "API", "APIs", "JWT", "SQLite", "Ollama", "ONNX", "Nginx", "FastAPI", "repo", "repos"
+        };
+
+        private static void EnsureSpellBox()
+        {
+            if (_spellBox != null) return;
+            _spellBox = new System.Windows.Controls.TextBox();
+            _spellBox.SpellCheck.IsEnabled = true;
+        }
+
         private static readonly Dictionary<string, string> TypoMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             { "teh", "the" }, { "propeerlyy", "properly" }, { "properlly", "properly" },
@@ -251,6 +264,44 @@ namespace WriteFlowWindows
                 }
             }
 
+            // 7. Full Windows built-in English dictionary spellchecker (100k+ words, <5ms)
+            try
+            {
+                EnsureSpellBox();
+                _spellBox.Text = text;
+                int idx = _spellBox.GetNextSpellingErrorCharacterIndex(0, System.Windows.Documents.LogicalDirection.Forward);
+                int guard = 0;
+                while (idx >= 0 && guard++ < 40)
+                {
+                    int len = _spellBox.GetSpellingErrorLength(idx);
+                    if (len <= 0 || idx + len > text.Length) break;
+                    string word = text.Substring(idx, len);
+                    if (!TechWhitelist.Contains(word) && !Overlaps(issues, idx, len))
+                    {
+                        var err = _spellBox.GetSpellingError(idx);
+                        string best = null;
+                        if (err != null)
+                        {
+                            foreach (string s in err.Suggestions) { best = s; break; }
+                        }
+                        if (!string.IsNullOrEmpty(best))
+                        {
+                            issues.Add(new LocalIssue
+                            {
+                                Category = "Spelling",
+                                Message = "Spelling: '" + word + "' → '" + best + "'",
+                                Offset = idx,
+                                Length = len,
+                                Original = word,
+                                Replacement = best
+                            });
+                        }
+                    }
+                    idx = _spellBox.GetNextSpellingErrorCharacterIndex(idx + len, System.Windows.Documents.LogicalDirection.Forward);
+                }
+            }
+            catch { }
+
             issues.Sort((a, b) => a.Offset.CompareTo(b.Offset));
             return issues;
         }
@@ -453,7 +504,7 @@ namespace WriteFlowWindows
             _pill = new FloatingPillForm();
             _pill.PillClicked += OnPillClicked;
 
-            _watchTimer = new System.Windows.Forms.Timer { Interval = 450 };
+            _watchTimer = new System.Windows.Forms.Timer { Interval = 350 };
             _watchTimer.Tick += OnWatchTick;
             _watchTimer.Start();
 
@@ -714,6 +765,10 @@ namespace WriteFlowWindows
             finally
             {
                 _popupOpen = false;
+                if (_lastTargetHwnd != IntPtr.Zero)
+                {
+                    try { SetForegroundWindow(_lastTargetHwnd); } catch { }
+                }
             }
         }
 
