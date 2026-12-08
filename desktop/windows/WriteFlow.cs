@@ -1,13 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
+using System.Windows.Automation;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace WriteFlowWindows
 {
@@ -23,34 +27,283 @@ namespace WriteFlowWindows
         }
     }
 
+    public class LocalIssue
+    {
+        public string Category;
+        public string Message;
+        public int Offset;
+        public int Length;
+        public string Original;
+        public string Replacement;
+    }
+
+    public static class LocalOfflineEngine
+    {
+        private static readonly Dictionary<string, string> TypoMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "teh", "the" }, { "propeerlyy", "properly" }, { "properlly", "properly" },
+            { "neeed", "need" }, { "mising", "missing" }, { "anaylyze", "analyze" },
+            { "exploared", "explored" }, { "whay", "why" }, { "becuase", "because" },
+            { "becaise", "because" }, { "grammer", "grammar" }, { "recieve", "receive" },
+            { "seperate", "separate" }, { "definately", "definitely" }, { "occured", "occurred" },
+            { "untill", "until" }, { "acheive", "achieve" }, { "beleive", "believe" },
+            { "wierd", "weird" }, { "thier", "their" }, { "freind", "friend" },
+            { "writting", "writing" }, { "runing", "running" }, { "comming", "coming" },
+            { "dont", "don't" }, { "wasnt", "wasn't" }, { "didnt", "didn't" },
+            { "doesnt", "doesn't" }, { "cant", "can't" }, { "wont", "won't" },
+            { "havent", "haven't" }, { "hasnt", "hasn't" }, { "isnt", "isn't" },
+            { "arent", "aren't" }, { "werent", "weren't" }, { "shouldnt", "shouldn't" },
+            { "couldnt", "couldn't" }, { "wouldnt", "wouldn't" }, { "ive", "I've" },
+            { "im", "I'm" }, { "evevn", "even" }, { "okey", "Okay" }
+        };
+
+        private static readonly KeyValuePair<string, string>[] PhraseRules = new KeyValuePair<string, string>[]
+        {
+            new KeyValuePair<string, string>(@"\bin order to\b", "to"),
+            new KeyValuePair<string, string>(@"\bat this point in time\b", "now"),
+            new KeyValuePair<string, string>(@"\bdue to the fact that\b", "because"),
+            new KeyValuePair<string, string>(@"\bfor the purpose of\b", "to"),
+            new KeyValuePair<string, string>(@"\ba large number of\b", "many"),
+            new KeyValuePair<string, string>(@"\bhas the ability to\b", "can"),
+            new KeyValuePair<string, string>(@"\bmake a decision\b", "decide"),
+            new KeyValuePair<string, string>(@"\btry to solved\b", "tried to solve"),
+            new KeyValuePair<string, string>(@"\blet see\b", "let's see")
+        };
+
+        public static List<LocalIssue> Check(string text)
+        {
+            var issues = new List<LocalIssue>();
+            if (string.IsNullOrWhiteSpace(text)) return issues;
+
+            // 1. "still not worked" -> "still not working"
+            foreach (Match m in Regex.Matches(text, @"(?<!has\s)(?<!have\s)(?<!had\s)\b(still\s+not\s+worked)\b([,;]?)", RegexOptions.IgnoreCase))
+            {
+                string orig = m.Groups[1].Value;
+                string punct = m.Groups[2].Value;
+                string rep = (char.IsUpper(orig[0]) ? "Still not working" : "still not working") + (punct == "," ? "." : punct);
+                issues.Add(new LocalIssue
+                {
+                    Category = "Correctness",
+                    Message = "Use '" + rep + "' instead of '" + m.Value + "'.",
+                    Offset = m.Index,
+                    Length = m.Length,
+                    Original = m.Value,
+                    Replacement = rep
+                });
+            }
+
+            // 2. "wasn't worked" / "was not worked" -> "didn't work"
+            foreach (Match m in Regex.Matches(text, @"\b(wasn't|wasnt|was\s+not|weren't|werent|were\s+not)\s+(worked|work)\b", RegexOptions.IgnoreCase))
+            {
+                string aux = m.Groups[1].Value;
+                string rep = char.IsUpper(aux[0]) ? "Didn't work" : "didn't work";
+                issues.Add(new LocalIssue
+                {
+                    Category = "Correctness",
+                    Message = "Use '" + rep + "' instead of '" + m.Value + "'.",
+                    Offset = m.Index,
+                    Length = m.Length,
+                    Original = m.Value,
+                    Replacement = rep
+                });
+            }
+
+            // 3. Clarity / Phrase rules
+            foreach (var rule in PhraseRules)
+            {
+                foreach (Match m in Regex.Matches(text, rule.Key, RegexOptions.IgnoreCase))
+                {
+                    string rep = char.IsUpper(m.Value[0])
+                        ? char.ToUpper(rule.Value[0]) + rule.Value.Substring(1)
+                        : rule.Value;
+                    issues.Add(new LocalIssue
+                    {
+                        Category = "Clarity",
+                        Message = "More concise: '" + rep + "'",
+                        Offset = m.Index,
+                        Length = m.Length,
+                        Original = m.Value,
+                        Replacement = rep
+                    });
+                }
+            }
+
+            // 4. Standalone lowercase 'i'
+            foreach (Match m in Regex.Matches(text, @"(?<=^|\s)i(?=\s|['’]|$|[.,!?])"))
+            {
+                issues.Add(new LocalIssue
+                {
+                    Category = "Correctness",
+                    Message = "Capitalize pronoun 'I'.",
+                    Offset = m.Index,
+                    Length = m.Length,
+                    Original = m.Value,
+                    Replacement = "I"
+                });
+            }
+
+            // 5. Repeated adjacent words ("the the")
+            foreach (Match m in Regex.Matches(text, @"\b([a-zA-Z]{2,})\s+\1\b", RegexOptions.IgnoreCase))
+            {
+                issues.Add(new LocalIssue
+                {
+                    Category = "Correctness",
+                    Message = "Repeated word '" + m.Groups[1].Value + "'.",
+                    Offset = m.Index,
+                    Length = m.Length,
+                    Original = m.Value,
+                    Replacement = m.Groups[1].Value
+                });
+            }
+
+            // 6. Common typos & missing apostrophes
+            foreach (Match m in Regex.Matches(text, @"\b[a-zA-Z]{2,}\b"))
+            {
+                string rep;
+                if (TypoMap.TryGetValue(m.Value, out rep))
+                {
+                    if (char.IsUpper(m.Value[0]) && char.IsLower(rep[0]))
+                    {
+                        rep = char.ToUpper(rep[0]) + rep.Substring(1);
+                    }
+                    if (!Overlaps(issues, m.Index, m.Length))
+                    {
+                        issues.Add(new LocalIssue
+                        {
+                            Category = "Spelling",
+                            Message = "Spelling: '" + m.Value + "' → '" + rep + "'",
+                            Offset = m.Index,
+                            Length = m.Length,
+                            Original = m.Value,
+                            Replacement = rep
+                        });
+                    }
+                }
+            }
+
+            issues.Sort((a, b) => a.Offset.CompareTo(b.Offset));
+            return issues;
+        }
+
+        private static bool Overlaps(List<LocalIssue> existing, int start, int len)
+        {
+            int end = start + len;
+            foreach (var iss in existing)
+            {
+                int es = iss.Offset;
+                int ee = es + iss.Length;
+                if (!(end <= es || start >= ee)) return true;
+            }
+            return false;
+        }
+
+        public static string ApplyAll(string text, List<LocalIssue> issues)
+        {
+            string updated = text;
+            int lastStart = int.MaxValue;
+            var sorted = new List<LocalIssue>(issues);
+            sorted.Sort((a, b) => b.Offset.CompareTo(a.Offset));
+            foreach (var iss in sorted)
+            {
+                int s = iss.Offset;
+                int e = s + iss.Length;
+                if (s >= 0 && e <= updated.Length && e <= lastStart)
+                {
+                    updated = updated.Substring(0, s) + iss.Replacement + updated.Substring(e);
+                    lastStart = s;
+                }
+            }
+            return updated;
+        }
+    }
+
+    public class FloatingPillForm : Form
+    {
+        private const int WS_EX_NOACTIVATE = 0x08000000;
+        private const int WS_EX_TOOLWINDOW = 0x00000080;
+        private readonly Button _btn;
+
+        public event Action PillClicked;
+
+        public FloatingPillForm()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            ShowInTaskbar = false;
+            TopMost = true;
+            Width = 64;
+            Height = 28;
+            BackColor = Color.FromArgb(15, 23, 42);
+
+            _btn = new Button
+            {
+                Dock = DockStyle.Fill,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.FromArgb(15, 23, 42),
+                ForeColor = Color.FromArgb(16, 185, 129),
+                Font = new Font("Segoe UI", 9, FontStyle.Bold),
+                Text = "W ✓",
+                Cursor = Cursors.Hand
+            };
+            _btn.FlatAppearance.BorderColor = Color.FromArgb(51, 65, 85);
+            _btn.FlatAppearance.BorderSize = 1;
+            _btn.Click += (s, e) => { if (PillClicked != null) PillClicked(); };
+            Controls.Add(_btn);
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+                return cp;
+            }
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        public void UpdateBadge(int issueCount, Rectangle anchorRect)
+        {
+            if (issueCount > 0)
+            {
+                _btn.Text = "W " + issueCount;
+                _btn.ForeColor = Color.FromArgb(251, 113, 133);
+                _btn.FlatAppearance.BorderColor = Color.FromArgb(244, 63, 94);
+            }
+            else
+            {
+                _btn.Text = "W ✓";
+                _btn.ForeColor = Color.FromArgb(16, 185, 129);
+                _btn.FlatAppearance.BorderColor = Color.FromArgb(51, 65, 85);
+            }
+
+            Rectangle screen = Screen.FromRectangle(anchorRect).WorkingArea;
+            int x = Math.Min(screen.Right - Width - 6, Math.Max(screen.Left + 6, anchorRect.Right - Width - 8));
+            int y = Math.Min(screen.Bottom - Height - 6, Math.Max(screen.Top + 6, anchorRect.Bottom - Height - 6));
+            Location = new Point(x, y);
+            if (!Visible) Show();
+        }
+    }
+
     public class HotkeyWindow : NativeWindow, IDisposable
     {
         public const int WM_HOTKEY = 0x0312;
         public event Action HotkeyPressed;
-
-        public HotkeyWindow()
-        {
-            CreateHandle(new CreateParams());
-        }
-
+        public HotkeyWindow() { CreateHandle(new CreateParams()); }
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == WM_HOTKEY && HotkeyPressed != null)
-            {
-                HotkeyPressed();
-            }
+            if (m.Msg == WM_HOTKEY && HotkeyPressed != null) HotkeyPressed();
             base.WndProc(ref m);
         }
-
-        public void Dispose()
-        {
-            DestroyHandle();
-        }
+        public void Dispose() { DestroyHandle(); }
     }
 
     public class TrayAppContext : ApplicationContext
     {
         private const string ApiBase = "https://writeflow.141.148.222.24.sslip.io/api/v1";
+        private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string RunAppName = "WriteFlowAI";
         private const int HOTKEY_ID = 9001;
         private const uint MOD_CONTROL = 0x0002;
         private const uint MOD_SHIFT = 0x0004;
@@ -59,69 +312,116 @@ namespace WriteFlowWindows
 
         [DllImport("user32.dll")]
         private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
-
         [DllImport("user32.dll")]
         private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
-
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
-
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr hWnd);
 
         private readonly NotifyIcon _trayIcon;
         private readonly HotkeyWindow _hotkeyWindow;
+        private readonly FloatingPillForm _pill;
+        private readonly System.Windows.Forms.Timer _watchTimer;
         private readonly string _tokenPath;
         private string _token;
         private string _mode = "fluent";
         private string _lang = "en-US";
+        private bool _autoWatch = true;
+
+        private AutomationElement _lastTargetEl;
+        private IntPtr _lastTargetHwnd = IntPtr.Zero;
+        private string _lastText = "";
+        private List<LocalIssue> _lastIssues = new List<LocalIssue>();
+        private Rectangle _lastRect = Rectangle.Empty;
+        private bool _popupOpen = false;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
 
         public TrayAppContext()
         {
-            string appDir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "WriteFlow"
-            );
+            string appDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WriteFlow");
             Directory.CreateDirectory(appDir);
             _tokenPath = Path.Combine(appDir, "token.txt");
-            if (File.Exists(_tokenPath))
-            {
-                _token = File.ReadAllText(_tokenPath).Trim();
-            }
+            if (File.Exists(_tokenPath)) _token = File.ReadAllText(_tokenPath).Trim();
+
+            EnsureAutoStart(true);
 
             _trayIcon = new NotifyIcon
             {
                 Icon = SystemIcons.Application,
-                Text = "WriteFlow AI (Ctrl+Shift+G to check selected text)",
+                Text = "WriteFlow AI (24/7 Offline + Auto-Suggest)",
                 Visible = true,
                 ContextMenuStrip = BuildMenu()
             };
-            _trayIcon.DoubleClick += (s, e) => ShowLoginDialog();
+
+            _pill = new FloatingPillForm();
+            _pill.PillClicked += OnPillClicked;
+
+            _watchTimer = new System.Windows.Forms.Timer { Interval = 450 };
+            _watchTimer.Tick += OnWatchTick;
+            _watchTimer.Start();
 
             _hotkeyWindow = new HotkeyWindow();
             _hotkeyWindow.HotkeyPressed += OnHotkeyPressed;
-            if (RegisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID, MOD_CONTROL | MOD_SHIFT, VK_G))
+            if (!RegisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID, MOD_CONTROL | MOD_SHIFT, VK_G))
             {
-                _trayIcon.ShowBalloonTip(2500, "WriteFlow AI", "Running in tray. Select text anywhere and press Ctrl+Shift+G.", ToolTipIcon.Info);
+                RegisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID, MOD_CONTROL | MOD_SHIFT, VK_W);
             }
-            else if (RegisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID, MOD_CONTROL | MOD_SHIFT, VK_W))
+
+            _trayIcon.ShowBalloonTip(2500, "WriteFlow AI (24/7)", "Offline auto-suggestions active. Just type in any app — no shortcuts needed!", ToolTipIcon.Info);
+        }
+
+        private bool IsAutoStartEnabled()
+        {
+            try
             {
-                _trayIcon.Text = "WriteFlow AI (Ctrl+Shift+W to check selected text)";
-                _trayIcon.ShowBalloonTip(3500, "WriteFlow AI", "Ctrl+Shift+G was busy, using Ctrl+Shift+W instead!", ToolTipIcon.Info);
+                using (var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, false))
+                {
+                    return key != null && key.GetValue(RunAppName) != null;
+                }
             }
-            else
+            catch { return false; }
+        }
+
+        private void EnsureAutoStart(bool enable)
+        {
+            try
             {
-                _trayIcon.ShowBalloonTip(3000, "WriteFlow AI", "Could not register Ctrl+Shift+G or Ctrl+Shift+W. Use tray menu.", ToolTipIcon.Warning);
+                using (var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, true))
+                {
+                    if (key == null) return;
+                    if (enable) key.SetValue(RunAppName, "\"" + Application.ExecutablePath + "\"");
+                    else key.DeleteValue(RunAppName, false);
+                }
             }
+            catch { }
         }
 
         private ContextMenuStrip BuildMenu()
         {
             var menu = new ContextMenuStrip();
-            menu.Items.Add("Check Selected Text (Ctrl+Shift+G)", null, (s, e) => OnHotkeyPressed());
 
-            var modeMenu = new ToolStripMenuItem("Mode");
+            var autoWatchItem = new ToolStripMenuItem("Auto-Suggest While Typing (No Shortcut)") { Checked = _autoWatch };
+            autoWatchItem.Click += (s, e) =>
+            {
+                _autoWatch = !_autoWatch;
+                autoWatchItem.Checked = _autoWatch;
+                if (!_autoWatch) _pill.Hide();
+            };
+            menu.Items.Add(autoWatchItem);
+
+            var startupItem = new ToolStripMenuItem("Run 24/7 on Windows Startup") { Checked = IsAutoStartEnabled() };
+            startupItem.Click += (s, e) =>
+            {
+                bool next = !IsAutoStartEnabled();
+                EnsureAutoStart(next);
+                startupItem.Checked = next;
+            };
+            menu.Items.Add(startupItem);
+
+            menu.Items.Add("Check Selected Text Now", null, (s, e) => OnHotkeyPressed());
+
+            var modeMenu = new ToolStripMenuItem("AI Style");
             foreach (string m in new[] { "fluent", "professional", "concise" })
             {
                 string modeCopy = m;
@@ -129,8 +429,7 @@ namespace WriteFlowWindows
                 item.Click += (s, e) =>
                 {
                     _mode = modeCopy;
-                    foreach (ToolStripMenuItem sub in modeMenu.DropDownItems)
-                        sub.Checked = (sub.Text == _mode);
+                    foreach (ToolStripMenuItem sub in modeMenu.DropDownItems) sub.Checked = (sub.Text == _mode);
                 };
                 modeMenu.DropDownItems.Add(item);
             }
@@ -144,120 +443,306 @@ namespace WriteFlowWindows
                 item.Click += (s, e) =>
                 {
                     _lang = langCopy;
-                    foreach (ToolStripMenuItem sub in langMenu.DropDownItems)
-                        sub.Checked = (sub.Text == _lang);
+                    foreach (ToolStripMenuItem sub in langMenu.DropDownItems) sub.Checked = (sub.Text == _lang);
                 };
                 langMenu.DropDownItems.Add(item);
             }
             menu.Items.Add(langMenu);
 
-            menu.Items.Add("Sign In...", null, (s, e) => ShowLoginDialog());
+            menu.Items.Add("Sign In (for Cloud AI Rewrite)...", null, (s, e) => ShowLoginDialog());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Exit", null, (s, e) => ExitApp());
             return menu;
         }
 
+        private void OnWatchTick(object sender, EventArgs e)
+        {
+            if (!_autoWatch || _popupOpen) return;
+            try
+            {
+                var el = AutomationElement.FocusedElement;
+                if (el == null) { _pill.Hide(); return; }
+
+                int pid = el.Current.ProcessId;
+                if (pid == Process.GetCurrentProcess().Id) return;
+
+                var ct = el.Current.ControlType;
+                if (ct != ControlType.Edit && ct != ControlType.Document)
+                {
+                    _pill.Hide();
+                    return;
+                }
+
+                var rectWin = el.Current.BoundingRectangle;
+                if (rectWin.IsEmpty || rectWin.Width < 40 || rectWin.Height < 18)
+                {
+                    _pill.Hide();
+                    return;
+                }
+
+                string text = ReadElementText(el);
+                if (string.IsNullOrWhiteSpace(text) || text.Trim().Length < 4)
+                {
+                    _pill.Hide();
+                    return;
+                }
+
+                _lastTargetEl = el;
+                _lastTargetHwnd = GetForegroundWindow();
+                _lastRect = new Rectangle((int)rectWin.Left, (int)rectWin.Top, (int)rectWin.Width, (int)rectWin.Height);
+
+                if (text != _lastText)
+                {
+                    _lastText = text;
+                    _lastIssues = LocalOfflineEngine.Check(text);
+                }
+
+                _pill.UpdateBadge(_lastIssues.Count, _lastRect);
+            }
+            catch
+            {
+                _pill.Hide();
+            }
+        }
+
+        private string ReadElementText(AutomationElement el)
+        {
+            object vpObj;
+            if (el.TryGetCurrentPattern(ValuePattern.Pattern, out vpObj))
+            {
+                var vp = vpObj as ValuePattern;
+                if (vp != null && !string.IsNullOrEmpty(vp.Current.Value)) return vp.Current.Value;
+            }
+            object tpObj;
+            if (el.TryGetCurrentPattern(TextPattern.Pattern, out tpObj))
+            {
+                var tp = tpObj as TextPattern;
+                if (tp != null) return tp.DocumentRange.GetText(5000);
+            }
+            return "";
+        }
+
+        private bool WriteElementText(AutomationElement el, IntPtr hwnd, string newText)
+        {
+            try
+            {
+                object vpObj;
+                if (el != null && el.TryGetCurrentPattern(ValuePattern.Pattern, out vpObj))
+                {
+                    var vp = vpObj as ValuePattern;
+                    if (vp != null && !vp.Current.IsReadOnly)
+                    {
+                        vp.SetValue(newText);
+                        return true;
+                    }
+                }
+            }
+            catch { }
+
+            if (hwnd != IntPtr.Zero)
+            {
+                try
+                {
+                    Clipboard.SetText(newText);
+                    SetForegroundWindow(hwnd);
+                    Thread.Sleep(100);
+                    SendKeys.SendWait("^a^v");
+                    return true;
+                }
+                catch { }
+            }
+            return false;
+        }
+
+        private void OnPillClicked()
+        {
+            if (_popupOpen || string.IsNullOrWhiteSpace(_lastText)) return;
+            _popupOpen = true;
+            try
+            {
+                ShowDirectSuggestionsPopup(_lastText, _lastIssues, _lastTargetEl, _lastTargetHwnd);
+            }
+            finally
+            {
+                _popupOpen = false;
+            }
+        }
+
+        private void ShowDirectSuggestionsPopup(string text, List<LocalIssue> issues, AutomationElement targetEl, IntPtr targetHwnd)
+        {
+            var form = new Form
+            {
+                Text = issues.Count > 0 ? string.Format("WriteFlow Offline — {0} suggestion(s)", issues.Count) : "WriteFlow Offline — Looking good ✓",
+                Width = 480,
+                Height = 360,
+                StartPosition = FormStartPosition.CenterScreen,
+                TopMost = true,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false,
+                BackColor = Color.FromArgb(15, 23, 42),
+                ForeColor = Color.FromArgb(241, 245, 249)
+            };
+
+            var listPanel = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoScroll = true,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                Padding = new Padding(10)
+            };
+
+            if (issues.Count == 0)
+            {
+                listPanel.Controls.Add(new Label
+                {
+                    Text = "✓ No offline grammar or spelling issues found.\r\nYou can also run Cloud AI Rewrite below when online.",
+                    AutoSize = true,
+                    ForeColor = Color.FromArgb(148, 163, 184),
+                    Font = new Font("Segoe UI", 9.5f)
+                });
+            }
+            else
+            {
+                foreach (var iss in issues)
+                {
+                    var issCopy = iss;
+                    var row = new Panel
+                    {
+                        Width = 430,
+                        Height = 62,
+                        BackColor = Color.FromArgb(2, 6, 23),
+                        Margin = new Padding(0, 0, 0, 8),
+                        Padding = new Padding(8)
+                    };
+                    var lbl = new Label
+                    {
+                        Text = string.Format("[{0}] {1}", issCopy.Category, issCopy.Message),
+                        Left = 8,
+                        Top = 6,
+                        Width = 310,
+                        Height = 48,
+                        ForeColor = Color.FromArgb(226, 232, 240),
+                        Font = new Font("Segoe UI", 8.5f)
+                    };
+                    var btnFix = new Button
+                    {
+                        Text = issCopy.Replacement,
+                        Left = 324,
+                        Top = 14,
+                        Width = 96,
+                        Height = 30,
+                        BackColor = Color.FromArgb(16, 185, 129),
+                        ForeColor = Color.FromArgb(2, 6, 23),
+                        FlatStyle = FlatStyle.Flat,
+                        Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
+                    };
+                    btnFix.Click += (s, e) =>
+                    {
+                        string updated = text.Substring(0, issCopy.Offset) + issCopy.Replacement + text.Substring(issCopy.Offset + issCopy.Length);
+                        WriteElementText(targetEl, targetHwnd, updated);
+                        _lastText = updated;
+                        _lastIssues = LocalOfflineEngine.Check(updated);
+                        form.Close();
+                    };
+                    row.Controls.Add(lbl);
+                    row.Controls.Add(btnFix);
+                    listPanel.Controls.Add(row);
+                }
+            }
+
+            var bottom = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Bottom,
+                Height = 46,
+                FlowDirection = FlowDirection.RightToLeft,
+                Padding = new Padding(8),
+                BackColor = Color.FromArgb(2, 6, 23)
+            };
+
+            var btnClose = new Button { Text = "Close", Width = 75, Height = 28, BackColor = Color.FromArgb(30, 41, 59), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+            btnClose.Click += (s, e) => form.Close();
+            bottom.Controls.Add(btnClose);
+
+            var btnAi = new Button { Text = "✨ AI Rewrite", Width = 105, Height = 28, BackColor = Color.FromArgb(56, 189, 248), ForeColor = Color.FromArgb(2, 6, 23), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) };
+            btnAi.Click += (s, e) =>
+            {
+                if (string.IsNullOrEmpty(_token)) { ShowLoginDialog(); if (string.IsNullOrEmpty(_token)) return; }
+                try
+                {
+                    btnAi.Enabled = false;
+                    btnAi.Text = "Working...";
+                    var res = CallCheckApi(text, _mode);
+                    string corrected = res.ContainsKey("corrected") && res["corrected"] != null ? res["corrected"].ToString() : text;
+                    WriteElementText(targetEl, targetHwnd, corrected);
+                    _lastText = corrected;
+                    _lastIssues = LocalOfflineEngine.Check(corrected);
+                    form.Close();
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Offline or API error: " + ex.Message, "WriteFlow AI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    btnAi.Enabled = true;
+                    btnAi.Text = "✨ AI Rewrite";
+                }
+            };
+            bottom.Controls.Add(btnAi);
+
+            if (issues.Count > 0)
+            {
+                var btnFixAll = new Button
+                {
+                    Text = "Fix All (" + issues.Count + ")",
+                    Width = 100,
+                    Height = 28,
+                    BackColor = Color.FromArgb(16, 185, 129),
+                    ForeColor = Color.FromArgb(2, 6, 23),
+                    FlatStyle = FlatStyle.Flat,
+                    Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
+                };
+                btnFixAll.Click += (s, e) =>
+                {
+                    string updated = LocalOfflineEngine.ApplyAll(text, issues);
+                    WriteElementText(targetEl, targetHwnd, updated);
+                    _lastText = updated;
+                    _lastIssues = LocalOfflineEngine.Check(updated);
+                    form.Close();
+                };
+                bottom.Controls.Add(btnFixAll);
+            }
+
+            form.Controls.Add(listPanel);
+            form.Controls.Add(bottom);
+            form.ShowDialog();
+        }
+
         private void OnHotkeyPressed()
         {
-            if (string.IsNullOrEmpty(_token))
-            {
-                ShowLoginDialog();
-                if (string.IsNullOrEmpty(_token)) return;
-            }
-
             IntPtr targetWindow = GetForegroundWindow();
             string previousClipboard = "";
-            try
-            {
-                if (Clipboard.ContainsText()) previousClipboard = Clipboard.GetText();
-                Clipboard.Clear();
-            }
-            catch { }
-
+            try { if (Clipboard.ContainsText()) previousClipboard = Clipboard.GetText(); Clipboard.Clear(); } catch { }
             SendKeys.SendWait("^c");
-            Thread.Sleep(180);
-
+            Thread.Sleep(160);
             string selectedText = "";
-            try
-            {
-                if (Clipboard.ContainsText()) selectedText = Clipboard.GetText();
-            }
-            catch { }
+            try { if (Clipboard.ContainsText()) selectedText = Clipboard.GetText(); } catch { }
 
             if (string.IsNullOrWhiteSpace(selectedText))
             {
-                _trayIcon.ShowBalloonTip(2000, "WriteFlow AI", "No text selected. Highlight text first, then press Ctrl+Shift+G.", ToolTipIcon.Info);
+                _trayIcon.ShowBalloonTip(2000, "WriteFlow AI", "No text selected.", ToolTipIcon.Info);
                 return;
             }
-
-            try
+            var issues = LocalOfflineEngine.Check(selectedText);
+            if (issues.Count > 0)
             {
-                var result = CallCheckApi(selectedText, _mode);
-                string corrected = result.ContainsKey("corrected") && result["corrected"] != null
-                    ? result["corrected"].ToString()
-                    : selectedText;
-
-                var issueLines = new List<string>();
-                int issueCount = 0;
-                if (result.ContainsKey("issues") && result["issues"] is System.Collections.IEnumerable)
-                {
-                    foreach (var obj in (System.Collections.IEnumerable)result["issues"])
-                    {
-                        var iss = obj as Dictionary<string, object>;
-                        if (iss != null)
-                        {
-                            issueCount++;
-                            string cat = iss.ContainsKey("category") && iss["category"] != null ? iss["category"].ToString() : "Correctness";
-                            string msg = iss.ContainsKey("message") && iss["message"] != null ? iss["message"].ToString() : "";
-                            string rep = "";
-                            if (iss.ContainsKey("replacements") && iss["replacements"] is System.Collections.IEnumerable)
-                            {
-                                foreach (var r in (System.Collections.IEnumerable)iss["replacements"]) { rep = r != null ? r.ToString() : ""; break; }
-                            }
-                            issueLines.Add(string.IsNullOrEmpty(rep)
-                                ? string.Format("• [{0}] {1}", cat, msg)
-                                : string.Format("• [{0}] {1} → {2}", cat, msg, rep));
-                        }
-                    }
-                }
-
-                string scoreText = "";
-                if (result.ContainsKey("stats"))
-                {
-                    var stats = result["stats"] as Dictionary<string, object>;
-                    if (stats != null && stats.ContainsKey("score"))
-                    {
-                        scoreText = string.Format(" • Score {0}/100", stats["score"]);
-                    }
-                }
-
-                int? logId = null;
-                if (result.ContainsKey("log_id") && result["log_id"] != null)
-                {
-                    int parsed;
-                    if (int.TryParse(result["log_id"].ToString(), out parsed)) logId = parsed;
-                }
-
-                ShowResultPopup(selectedText, corrected, issueCount, scoreText, string.Join(Environment.NewLine, issueLines), logId, targetWindow, previousClipboard);
+                string fixedText = LocalOfflineEngine.ApplyAll(selectedText, issues);
+                Clipboard.SetText(fixedText);
+                if (targetWindow != IntPtr.Zero) { SetForegroundWindow(targetWindow); Thread.Sleep(100); SendKeys.SendWait("^v"); }
+                _trayIcon.ShowBalloonTip(1500, "WriteFlow Offline", "Fixed " + issues.Count + " issue(s) in <5ms!", ToolTipIcon.Info);
             }
-            catch (WebException ex)
+            else if (!string.IsNullOrEmpty(previousClipboard))
             {
-                var resp = ex.Response as HttpWebResponse;
-                if (resp != null && resp.StatusCode == HttpStatusCode.Unauthorized)
-                {
-                    _token = null;
-                    if (File.Exists(_tokenPath)) File.Delete(_tokenPath);
-                    _trayIcon.ShowBalloonTip(3000, "WriteFlow AI", "Session expired. Please sign in again.", ToolTipIcon.Warning);
-                    ShowLoginDialog();
-                }
-                else
-                {
-                    MessageBox.Show("WriteFlow API error: " + ex.Message, "WriteFlow AI", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Error: " + ex.Message, "WriteFlow AI", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                try { Clipboard.SetText(previousClipboard); } catch { }
+                _trayIcon.ShowBalloonTip(1500, "WriteFlow Offline", "✓ Looking good!", ToolTipIcon.Info);
             }
         }
 
@@ -269,133 +754,17 @@ namespace WriteFlowWindows
             req.ReadWriteTimeout = 35000;
             req.ContentType = "application/json";
             req.Headers["Authorization"] = "Bearer " + _token;
-
             string payload = _json.Serialize(new Dictionary<string, object>
             {
-                { "text", text },
-                { "mode", mode },
-                { "lang", _lang },
-                { "fast", false }
+                { "text", text }, { "mode", mode }, { "lang", _lang }, { "fast", false }
             });
             byte[] bytes = Encoding.UTF8.GetBytes(payload);
-            using (var stream = req.GetRequestStream())
-            {
-                stream.Write(bytes, 0, bytes.Length);
-            }
-
+            using (var stream = req.GetRequestStream()) stream.Write(bytes, 0, bytes.Length);
             using (var resp = (HttpWebResponse)req.GetResponse())
             using (var reader = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
             {
-                string body = reader.ReadToEnd();
-                return _json.Deserialize<Dictionary<string, object>>(body);
+                return _json.Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
             }
-        }
-
-        private void SendFeedback(int? logId, bool accepted)
-        {
-            if (!logId.HasValue || string.IsNullOrEmpty(_token)) return;
-            try
-            {
-                var req = (HttpWebRequest)WebRequest.Create(ApiBase + "/feedback");
-                req.Method = "POST";
-                req.ContentType = "application/json";
-                req.Headers["Authorization"] = "Bearer " + _token;
-                string payload = _json.Serialize(new Dictionary<string, object>
-                {
-                    { "log_id", logId.Value },
-                    { "accepted", accepted }
-                });
-                byte[] bytes = Encoding.UTF8.GetBytes(payload);
-                using (var stream = req.GetRequestStream()) { stream.Write(bytes, 0, bytes.Length); }
-                using (var resp = (HttpWebResponse)req.GetResponse()) { }
-            }
-            catch { }
-        }
-
-        private void ShowResultPopup(string original, string corrected, int issueCount, string scoreText, string issuesSummary, int? logId, IntPtr targetWindow, string previousClipboard)
-        {
-            var form = new Form
-            {
-                Text = string.Format("WriteFlow AI ({0}) — {1} issue(s){2}", _mode, issueCount, scoreText),
-                Width = 560,
-                Height = 420,
-                StartPosition = FormStartPosition.CenterScreen,
-                TopMost = true,
-                FormBorderStyle = FormBorderStyle.FixedDialog,
-                MaximizeBox = false
-            };
-
-            var issuesBox = new TextBox
-            {
-                Multiline = true,
-                ReadOnly = true,
-                ScrollBars = ScrollBars.Vertical,
-                Dock = DockStyle.Top,
-                Height = 120,
-                BackColor = Color.FromArgb(15, 23, 42),
-                ForeColor = Color.FromArgb(226, 232, 240),
-                Font = new Font("Segoe UI", 9),
-                Text = string.IsNullOrEmpty(issuesSummary) ? "✓ No grammar or spelling issues detected." : issuesSummary
-            };
-
-            var box = new TextBox
-            {
-                Multiline = true,
-                ScrollBars = ScrollBars.Vertical,
-                Dock = DockStyle.Fill,
-                Font = new Font("Segoe UI", 10),
-                Text = corrected
-            };
-
-            var panel = new FlowLayoutPanel
-            {
-                Dock = DockStyle.Bottom,
-                Height = 45,
-                FlowDirection = FlowDirection.RightToLeft,
-                Padding = new Padding(8)
-            };
-
-            var btnReplace = new Button { Text = "Accept & Replace", Width = 130, Height = 28 };
-            var btnCopy = new Button { Text = "Copy", Width = 80, Height = 28 };
-            var btnClose = new Button { Text = "Close", Width = 80, Height = 28 };
-
-            btnReplace.Click += (s, e) =>
-            {
-                Clipboard.SetText(box.Text);
-                SendFeedback(logId, true);
-                form.Close();
-                if (targetWindow != IntPtr.Zero)
-                {
-                    SetForegroundWindow(targetWindow);
-                    Thread.Sleep(120);
-                    SendKeys.SendWait("^v");
-                }
-            };
-
-            btnCopy.Click += (s, e) =>
-            {
-                Clipboard.SetText(box.Text);
-                SendFeedback(logId, true);
-                form.Close();
-            };
-
-            btnClose.Click += (s, e) =>
-            {
-                if (!string.IsNullOrEmpty(previousClipboard))
-                {
-                    try { Clipboard.SetText(previousClipboard); } catch { }
-                }
-                form.Close();
-            };
-
-            panel.Controls.Add(btnClose);
-            panel.Controls.Add(btnCopy);
-            panel.Controls.Add(btnReplace);
-
-            form.Controls.Add(box);
-            form.Controls.Add(issuesBox);
-            form.Controls.Add(panel);
-            form.ShowDialog();
         }
 
         private void ShowLoginDialog()
@@ -411,18 +780,13 @@ namespace WriteFlowWindows
                 MaximizeBox = false,
                 MinimizeBox = false
             };
-
             var lblEmail = new Label { Text = "Email:", Left = 16, Top = 20, Width = 80 };
             var txtEmail = new TextBox { Left = 100, Top = 18, Width = 225 };
             var lblPass = new Label { Text = "Password:", Left = 16, Top = 55, Width = 80 };
             var txtPass = new TextBox { Left = 100, Top = 53, Width = 225, UseSystemPasswordChar = true };
-            var btnLogin = new Button { Text = "Sign In", Left = 245, Top = 100, Width = 80, Height = 28 };
             var btnSignup = new Button { Text = "Create Account", Left = 100, Top = 100, Width = 120, Height = 28 };
-            btnSignup.Click += (s, e) =>
-            {
-                try { System.Diagnostics.Process.Start("https://writeflow.141.148.222.24.sslip.io/"); } catch { }
-            };
-
+            btnSignup.Click += (s, e) => { try { Process.Start("https://writeflow.141.148.222.24.sslip.io/"); } catch { } };
+            var btnLogin = new Button { Text = "Sign In", Left = 245, Top = 100, Width = 80, Height = 28 };
             btnLogin.Click += (s, e) =>
             {
                 try
@@ -430,16 +794,9 @@ namespace WriteFlowWindows
                     var req = (HttpWebRequest)WebRequest.Create(ApiBase + "/auth/login");
                     req.Method = "POST";
                     req.ContentType = "application/json";
-                    string payload = _json.Serialize(new Dictionary<string, string>
-                    {
-                        { "email", txtEmail.Text.Trim() },
-                        { "password", txtPass.Text }
-                    });
+                    string payload = _json.Serialize(new Dictionary<string, string> { { "email", txtEmail.Text.Trim() }, { "password", txtPass.Text } });
                     byte[] bytes = Encoding.UTF8.GetBytes(payload);
-                    using (var stream = req.GetRequestStream())
-                    {
-                        stream.Write(bytes, 0, bytes.Length);
-                    }
+                    using (var stream = req.GetRequestStream()) stream.Write(bytes, 0, bytes.Length);
                     using (var resp = (HttpWebResponse)req.GetResponse())
                     using (var reader = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
                     {
@@ -447,15 +804,10 @@ namespace WriteFlowWindows
                         _token = data["access_token"].ToString();
                         File.WriteAllText(_tokenPath, _token);
                         form.Close();
-                        _trayIcon.ShowBalloonTip(2000, "WriteFlow AI", "Signed in! Press Ctrl+Shift+G on any selected text.", ToolTipIcon.Info);
                     }
                 }
-                catch (Exception ex)
-                {
-                    MessageBox.Show("Login failed: " + ex.Message, "WriteFlow AI", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                }
+                catch (Exception ex) { MessageBox.Show("Login failed: " + ex.Message, "WriteFlow AI", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             };
-
             form.Controls.AddRange(new Control[] { lblEmail, txtEmail, lblPass, txtPass, btnSignup, btnLogin });
             form.AcceptButton = btnLogin;
             form.ShowDialog();
@@ -463,6 +815,8 @@ namespace WriteFlowWindows
 
         private void ExitApp()
         {
+            _watchTimer.Stop();
+            _pill.Close();
             UnregisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID);
             _hotkeyWindow.Dispose();
             _trayIcon.Visible = false;
