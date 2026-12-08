@@ -2,7 +2,7 @@ const API_BASE = "https://writeflow.141.148.222.24.sslip.io/api/v1";
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === "CHECK_TEXT") {
-    chrome.storage.local.get(["writeflow_token"], async ({ writeflow_token }) => {
+    chrome.storage.local.get(["writeflow_token", "writeflow_mode"], async ({ writeflow_token, writeflow_mode }) => {
       if (!writeflow_token) {
         sendResponse({ error: "Not signed in" });
         return;
@@ -14,7 +14,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
             "Content-Type": "application/json",
             Authorization: `Bearer ${writeflow_token}`,
           },
-          body: JSON.stringify({ text: msg.text, mode: msg.mode || "fluent" }),
+          body: JSON.stringify({ text: msg.text, mode: writeflow_mode || msg.mode || "fluent" }),
         });
         const data = await res.json();
         sendResponse(res.ok ? { data } : { error: data.detail || "Check failed" });

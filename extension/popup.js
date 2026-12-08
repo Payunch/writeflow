@@ -5,17 +5,22 @@ const activeView = document.getElementById("active-view");
 const errEl = document.getElementById("err");
 
 function refresh() {
-  chrome.storage.local.get(["writeflow_token", "writeflow_email"], ({ writeflow_token, writeflow_email }) => {
+  chrome.storage.local.get(["writeflow_token", "writeflow_email", "writeflow_mode"], ({ writeflow_token, writeflow_email, writeflow_mode }) => {
     if (writeflow_token) {
       authView.style.display = "none";
       activeView.style.display = "block";
       document.getElementById("user-label").textContent = `Signed in as ${writeflow_email || ""}`;
+      document.getElementById("mode-select").value = writeflow_mode || "fluent";
     } else {
       authView.style.display = "block";
       activeView.style.display = "none";
     }
   });
 }
+
+document.getElementById("mode-select").onchange = (e) => {
+  chrome.storage.local.set({ writeflow_mode: e.target.value });
+};
 
 async function auth(endpoint, body) {
   errEl.textContent = "";

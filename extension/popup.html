@@ -5,7 +5,7 @@
   <style>
     body { width: 300px; margin: 0; padding: 14px; font-family: system-ui, sans-serif; background: #020617; color: #f1f5f9; }
     h2 { margin: 0 0 10px; font-size: 15px; color: #10b981; }
-    input { width: 100%; box-sizing: border-box; padding: 8px; margin-bottom: 8px; border-radius: 6px; border: 1px solid #1e293b; background: #0f172a; color: #f1f5f9; }
+    input, select { width: 100%; box-sizing: border-box; padding: 8px; margin-bottom: 8px; border-radius: 6px; border: 1px solid #1e293b; background: #0f172a; color: #f1f5f9; }
     button { width: 100%; padding: 8px; border: none; border-radius: 6px; background: #10b981; color: #020617; font-weight: 600; cursor: pointer; margin-bottom: 6px; }
     .secondary { background: #1e293b; color: #e2e8f0; }
     .err { color: #fb7185; font-size: 12px; margin: 4px 0; }
@@ -27,7 +27,13 @@
   </div>
   <div id="active-view" style="display:none;">
     <p class="small" id="user-label"></p>
-    <p class="small">Active on all web text fields. Pause typing (~0.6s) to see the floating fix button.</p>
+    <label class="small" style="display:block;margin-bottom:4px;">Writing Style</label>
+    <select id="mode-select">
+      <option value="fluent">Fluent &amp; Natural</option>
+      <option value="professional">Professional</option>
+      <option value="concise">Direct &amp; Concise</option>
+    </select>
+    <p class="small">Active on all web text fields. Click the floating <strong>W</strong> badge to review &amp; apply fixes.</p>
     <button id="logout-btn" class="secondary">Logout</button>
   </div>
   <script src="popup.js"></script>
