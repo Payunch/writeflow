@@ -55,6 +55,7 @@ namespace WriteFlowWindows
         private const uint MOD_CONTROL = 0x0002;
         private const uint MOD_SHIFT = 0x0004;
         private const uint VK_G = 0x47;
+        private const uint VK_W = 0x57;
 
         [DllImport("user32.dll")]
         private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -99,13 +100,18 @@ namespace WriteFlowWindows
 
             _hotkeyWindow = new HotkeyWindow();
             _hotkeyWindow.HotkeyPressed += OnHotkeyPressed;
-            if (!RegisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID, MOD_CONTROL | MOD_SHIFT, VK_G))
+            if (RegisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID, MOD_CONTROL | MOD_SHIFT, VK_G))
             {
-                _trayIcon.ShowBalloonTip(3000, "WriteFlow AI", "Could not register Ctrl+Shift+G hotkey.", ToolTipIcon.Warning);
+                _trayIcon.ShowBalloonTip(2500, "WriteFlow AI", "Running in tray. Select text anywhere and press Ctrl+Shift+G.", ToolTipIcon.Info);
+            }
+            else if (RegisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID, MOD_CONTROL | MOD_SHIFT, VK_W))
+            {
+                _trayIcon.Text = "WriteFlow AI (Ctrl+Shift+W to check selected text)";
+                _trayIcon.ShowBalloonTip(3500, "WriteFlow AI", "Ctrl+Shift+G was busy, using Ctrl+Shift+W instead!", ToolTipIcon.Info);
             }
             else
             {
-                _trayIcon.ShowBalloonTip(2500, "WriteFlow AI", "Running in tray. Select text anywhere and press Ctrl+Shift+G.", ToolTipIcon.Info);
+                _trayIcon.ShowBalloonTip(3000, "WriteFlow AI", "Could not register Ctrl+Shift+G or Ctrl+Shift+W. Use tray menu.", ToolTipIcon.Warning);
             }
         }
 
