@@ -220,6 +220,7 @@ async def rewrite_with_llm(text: str, mode: str = "fluent", lang: str = "en-US")
                     "model": settings.OLLAMA_MODEL,
                     "prompt": prompt,
                     "stream": False,
+                    "keep_alive": "30m",
                     "options": {"temperature": 0.1, "num_predict": 768},
                 },
             )
