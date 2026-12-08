@@ -24,7 +24,10 @@ from PyQt5.QtWidgets import (
 )
 
 from grammarly_local.engine import GrammarlyLocalEngine
-from grammarly_local.x11_bridge import X11TextBridge
+if sys.platform.startswith("win"):
+    from grammarly_local.windows_bridge import WindowsTextBridge as X11TextBridge
+else:
+    from grammarly_local.x11_bridge import X11TextBridge
 
 class WorkerSignals(QObject):
     analysis_ready = pyqtSignal(dict, str, str) # result_dict, target_window_id, original_text
@@ -65,6 +68,29 @@ class GrammarlyPill(QWidget):
         self.pulse_phase = 0
         self.pulse_timer = QTimer(self)
         self.pulse_timer.timeout.connect(self._on_pulse)
+
+    def _track_windows_textbox(self):
+        if getattr(self, "dragging", False) or getattr(self, "_win_tracking_busy", False):
+            return
+        self._win_tracking_busy = True
+        import threading
+
+        def _worker():
+            try:
+                from grammarly_local.windows_bridge import get_focused_text_box_info
+                info = get_focused_text_box_info()
+                if info and info.get("rect"):
+                    left, top, right, bottom = info["rect"]
+                    if right - left > 80 and bottom - top > 30:
+                        x = max(0, right - self.width() - 10)
+                        y = max(0, bottom - self.height() - 10)
+                        QTimer.singleShot(0, lambda: self.move(x, y))
+            except Exception:
+                pass
+            finally:
+                self._win_tracking_busy = False
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _set_default_position(self):
         screen = QApplication.primaryScreen().geometry()

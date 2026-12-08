@@ -16,7 +16,10 @@ root_dir = Path(__file__).resolve().parent.parent
 if str(root_dir) not in sys.path:
     sys.path.insert(0, str(root_dir))
 
-from PyQt5.QtCore import QTimer, pyqtSignal, QObject
+import faulthandler
+faulthandler.enable()
+
+from PyQt5.QtCore import QTimer, pyqtSignal, QObject, QAbstractNativeEventFilter
 from PyQt5.QtGui import QIcon, QPixmap, QPainter, QColor, QFont
 from PyQt5.QtWidgets import QApplication, QSystemTrayIcon, QMenu, QAction
 
@@ -61,8 +64,9 @@ def run_hotkey_listener(bridge: HotkeyBridge):
         print(f"  ⚠️ [Grammarly Daemon] Global hotkey listener notice: {e}")
 
 def main():
-    # Enforce X11 platform plugin for PyQt5
-    os.environ["QT_QPA_PLATFORM"] = "xcb"
+    # Enforce X11 platform plugin for PyQt5 on Linux only
+    if sys.platform.startswith("linux"):
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
 
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
@@ -132,8 +136,40 @@ def main():
     bridge.hotkey_formal.connect(lambda: pill.trigger_in_place_rewrite("formal"))
     bridge.hotkey_premium.connect(pill.trigger_instant_premium_phrasing)
 
-    hotkey_thread = threading.Thread(target=run_hotkey_listener, args=(bridge,), daemon=True)
-    hotkey_thread.start()
+    if sys.platform.startswith("win"):
+        import ctypes
+        from ctypes import wintypes
+
+        def _win_hotkey_loop(bridge_obj):
+            import time
+            user32 = ctypes.windll.user32
+            VK_CONTROL = 0x11
+            VK_MENU = 0x12
+            keys = [(ord("G"), 1), (ord("H"), 2), (ord("F"), 3), (ord("P"), 4)]
+            pressed = set()
+            while True:
+                ctrl = (user32.GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0
+                alt = (user32.GetAsyncKeyState(VK_MENU) & 0x8000) != 0
+                for vk, hid in keys:
+                    down = ctrl and alt and ((user32.GetAsyncKeyState(vk) & 0x8000) != 0)
+                    if down and hid not in pressed:
+                        pressed.add(hid)
+                        if hid == 1:
+                            bridge_obj.hotkey_fix.emit()
+                        elif hid == 2:
+                            bridge_obj.hotkey_toggle.emit()
+                        elif hid == 3:
+                            bridge_obj.hotkey_formal.emit()
+                        elif hid == 4:
+                            bridge_obj.hotkey_premium.emit()
+                    elif not down and hid in pressed:
+                        pressed.discard(hid)
+                time.sleep(0.03)
+
+        threading.Thread(target=_win_hotkey_loop, args=(bridge,), daemon=True).start()
+    else:
+        hotkey_thread = threading.Thread(target=run_hotkey_listener, args=(bridge,), daemon=True)
+        hotkey_thread.start()
 
     print("\n" + "=" * 65)
     print(" 🚀 GRAMMARLY LOCAL DESKTOP DAEMON ACTIVE")

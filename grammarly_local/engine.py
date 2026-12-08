@@ -253,6 +253,37 @@ class GrammarlyLocalEngine:
                     seen_spans.add((start, end))
             except Exception as e:
                 print(f"  ⚠️ [Grammarly Local] LanguageTool check error: {e}")
+        else:
+            # HTTP fallback to LanguageTool API when local JVM is not installed
+            try:
+                import urllib.parse
+                data = urllib.parse.urlencode({"text": text, "language": "en-US"}).encode("utf-8")
+                req = urllib.request.Request("https://api.languagetool.org/v2/check", data=data, method="POST")
+                with urllib.request.urlopen(req, timeout=6.0) as resp:
+                    lt_data = json.loads(resp.read().decode("utf-8"))
+                for m in lt_data.get("matches", []):
+                    start = m.get("offset", 0)
+                    length = m.get("length", 0)
+                    end = start + length
+                    orig = text[start:end]
+                    if orig and is_protected_proper_noun(orig):
+                        continue
+                    repls = [r.get("value", "") for r in m.get("replacements", [])[:5] if r.get("value")]
+                    issues.append({
+                        "id": f"lt_{len(issues)+1}",
+                        "category": "Correctness",
+                        "subcategory": m.get("rule", {}).get("category", {}).get("name", "Grammar"),
+                        "rule_id": m.get("rule", {}).get("id", "LT_HTTP"),
+                        "message": m.get("message", ""),
+                        "offset": start,
+                        "length": length,
+                        "original": orig,
+                        "replacements": repls,
+                        "severity": "critical"
+                    })
+                    seen_spans.add((start, end))
+            except Exception:
+                pass
 
         # 3. Fast PySpellChecker Fallback for isolated tokens missed by LanguageTool
         if self.spell:
@@ -353,6 +384,13 @@ class GrammarlyLocalEngine:
 
         result = "".join(corrected)
         result = re.sub(r"\s+([,.:;?!])", r"\1", result)
+        try:
+            from .onnx_corrector import correct_sentence_onnx
+            onnx_out = correct_sentence_onnx(result)
+            if onnx_out:
+                result = onnx_out
+        except Exception:
+            pass
         if result and result[0].isalpha() and result[0].islower():
             result = result[0].upper() + result[1:]
         return result
