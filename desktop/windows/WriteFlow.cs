@@ -727,6 +727,7 @@ namespace WriteFlowWindows
 
             LearnedRuleStore.Init(appDir);
             LearnedRuleStore.SyncCloudRulesAsync(ApiBase);
+            EnsureLocalCoeditServerAsync();
             EnsureAutoStart(true);
 
             _trayIcon = new NotifyIcon
@@ -1113,27 +1114,27 @@ namespace WriteFlowWindows
                 {
                     btnAi.Enabled = false;
                     btnAi.Text = "Working...";
-                    string corrected = null;
-                    if (!string.IsNullOrEmpty(_token))
+                    // Stage 1: apply deterministic offline rules first so CoEdIT gets clean base text
+                    string stage1 = issues.Count > 0 ? LocalOfflineEngine.ApplyAll(text, issues) : text;
+                    string corrected = TryLocalCoeditRewrite(stage1, _mode);
+                    if (string.IsNullOrEmpty(corrected) && !string.IsNullOrEmpty(_token))
                     {
                         try
                         {
-                            var res = CallCheckApi(text, _mode);
+                            var res = CallCheckApi(stage1, _mode);
                             if (res.ContainsKey("corrected") && res["corrected"] != null) corrected = res["corrected"].ToString();
                         }
                         catch { }
                     }
                     if (string.IsNullOrEmpty(corrected))
                     {
-                        corrected = TryLocalOllamaRewrite(text, _mode);
+                        corrected = TryLocalOllamaRewrite(stage1, _mode);
                     }
                     if (string.IsNullOrEmpty(corrected))
                     {
-                        if (string.IsNullOrEmpty(_token)) { ShowLoginDialog(); }
-                        btnAi.Enabled = true;
-                        btnAi.Text = "✨ AI Rewrite";
-                        return;
+                        corrected = stage1;
                     }
+                    LearnedRuleStore.SyncLearnAsync(ApiBase, _token, text, corrected, _mode);
                     WriteElementText(targetEl, targetHwnd, corrected);
                     _lastText = corrected;
                     _lastIssues = LocalOfflineEngine.Check(corrected);
@@ -1206,6 +1207,62 @@ namespace WriteFlowWindows
                 try { Clipboard.SetText(previousClipboard); } catch { }
                 _trayIcon.ShowBalloonTip(1500, "WriteFlow Offline", "✓ Looking good!", ToolTipIcon.Info);
             }
+        }
+
+        private void EnsureLocalCoeditServerAsync()
+        {
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    var h = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:8765/health");
+                    h.Timeout = 1000;
+                    using (var r = (HttpWebResponse)h.GetResponse()) { return; }
+                }
+                catch { }
+                try
+                {
+                    string exeDir = Path.GetDirectoryName(Application.ExecutablePath);
+                    string scriptPath = Path.Combine(exeDir, "coedit_server.py");
+                    string rootDir = Path.GetFullPath(Path.Combine(exeDir, "..", ".."));
+                    string pyw = Path.Combine(rootDir, "backend", ".venv", "Scripts", "pythonw.exe");
+                    if (!File.Exists(pyw)) pyw = Path.Combine(rootDir, "backend", ".venv", "Scripts", "python.exe");
+                    if (File.Exists(scriptPath) && File.Exists(pyw))
+                    {
+                        Process.Start(new ProcessStartInfo
+                        {
+                            FileName = pyw,
+                            Arguments = "\"" + scriptPath + "\"",
+                            CreateNoWindow = true,
+                            UseShellExecute = false,
+                            WindowStyle = ProcessWindowStyle.Hidden
+                        });
+                    }
+                }
+                catch { }
+            });
+        }
+
+        private string TryLocalCoeditRewrite(string text, string mode)
+        {
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:8765/rewrite");
+                req.Method = "POST";
+                req.Timeout = 25000;
+                req.ReadWriteTimeout = 25000;
+                req.ContentType = "application/json";
+                string payload = _json.Serialize(new Dictionary<string, object> { { "text", text }, { "mode", mode } });
+                byte[] bytes = Encoding.UTF8.GetBytes(payload);
+                using (var stream = req.GetRequestStream()) stream.Write(bytes, 0, bytes.Length);
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var reader = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    var res = _json.Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
+                    return res.ContainsKey("corrected") && res["corrected"] != null ? res["corrected"].ToString().Trim() : null;
+                }
+            }
+            catch { return null; }
         }
 
         private string TryLocalOllamaRewrite(string text, string mode)
