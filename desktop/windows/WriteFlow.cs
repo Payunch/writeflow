@@ -37,6 +37,130 @@ namespace WriteFlowWindows
         public string Replacement;
     }
 
+    public static class LearnedRuleStore
+    {
+        private static readonly object _lock = new object();
+        private static readonly JavaScriptSerializer _json = new JavaScriptSerializer();
+        private static string _appDir = "";
+        private static Dictionary<string, string> _personal = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private static Dictionary<string, string> _cloud = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        public static void Init(string appDir)
+        {
+            _appDir = appDir;
+            LoadFile(Path.Combine(_appDir, "personal_rules.json"), _personal);
+            LoadFile(Path.Combine(_appDir, "cloud_rules.json"), _cloud);
+        }
+
+        private static void LoadFile(string path, Dictionary<string, string> target)
+        {
+            try
+            {
+                if (!File.Exists(path)) return;
+                var data = _json.Deserialize<Dictionary<string, string>>(File.ReadAllText(path, Encoding.UTF8));
+                if (data == null) return;
+                lock (_lock)
+                {
+                    foreach (var kv in data)
+                    {
+                        if (!string.IsNullOrWhiteSpace(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value))
+                            target[kv.Key.Trim()] = kv.Value.Trim();
+                    }
+                }
+            }
+            catch { }
+        }
+
+        public static void RememberPersonal(string orig, string rep)
+        {
+            if (string.IsNullOrWhiteSpace(orig) || string.IsNullOrWhiteSpace(rep)) return;
+            string k = orig.Trim();
+            string v = rep.Trim();
+            if (k.Equals(v, StringComparison.OrdinalIgnoreCase) || k.Split(' ').Length > 4 || k.Length < 2) return;
+            lock (_lock)
+            {
+                _personal[k] = v;
+                try
+                {
+                    if (!string.IsNullOrEmpty(_appDir))
+                        File.WriteAllText(Path.Combine(_appDir, "personal_rules.json"), _json.Serialize(_personal), Encoding.UTF8);
+                }
+                catch { }
+            }
+        }
+
+        public static Dictionary<string, string> GetSnapshot()
+        {
+            lock (_lock)
+            {
+                var merged = new Dictionary<string, string>(_cloud, StringComparer.OrdinalIgnoreCase);
+                foreach (var kv in _personal) merged[kv.Key] = kv.Value;
+                return merged;
+            }
+        }
+
+        public static void SyncCloudRulesAsync(string apiBase)
+        {
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create(apiBase + "/rules");
+                    req.Timeout = 8000;
+                    using (var resp = (HttpWebResponse)req.GetResponse())
+                    using (var reader = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    {
+                        var root = _json.Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
+                        var arr = root != null && root.ContainsKey("rules") ? root["rules"] as System.Collections.IEnumerable : null;
+                        if (arr == null) return;
+                        var next = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var item in arr)
+                        {
+                            var d = item as Dictionary<string, object>;
+                            if (d != null && d.ContainsKey("original") && d.ContainsKey("replacement"))
+                            {
+                                string o = (d["original"] ?? "").ToString().Trim();
+                                string r = (d["replacement"] ?? "").ToString().Trim();
+                                if (!string.IsNullOrEmpty(o) && !string.IsNullOrEmpty(r)) next[o] = r;
+                            }
+                        }
+                        lock (_lock)
+                        {
+                            _cloud = next;
+                            if (!string.IsNullOrEmpty(_appDir))
+                                File.WriteAllText(Path.Combine(_appDir, "cloud_rules.json"), _json.Serialize(_cloud), Encoding.UTF8);
+                        }
+                    }
+                }
+                catch { }
+            });
+        }
+
+        public static void SyncLearnAsync(string apiBase, string token, string original, string corrected, string mode)
+        {
+            if (string.IsNullOrEmpty(token) || string.IsNullOrWhiteSpace(original) || string.IsNullOrWhiteSpace(corrected)) return;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create(apiBase + "/learn");
+                    req.Method = "POST";
+                    req.Timeout = 8000;
+                    req.ContentType = "application/json";
+                    req.Headers["Authorization"] = "Bearer " + token;
+                    string payload = _json.Serialize(new Dictionary<string, object>
+                    {
+                        { "original", original }, { "corrected", corrected }, { "mode", mode }
+                    });
+                    byte[] bytes = Encoding.UTF8.GetBytes(payload);
+                    using (var stream = req.GetRequestStream()) stream.Write(bytes, 0, bytes.Length);
+                    using (var resp = (HttpWebResponse)req.GetResponse()) { }
+                }
+                catch { }
+            });
+        }
+    }
+
     public static class LocalOfflineEngine
     {
         private static System.Windows.Controls.TextBox _spellBox;
@@ -351,6 +475,29 @@ namespace WriteFlowWindows
                 }
             }
 
+            // 6b. Personal & Cloud-learned rules (<1ms offline)
+            foreach (var kv in LearnedRuleStore.GetSnapshot())
+            {
+                foreach (Match m in Regex.Matches(text, @"\b" + Regex.Escape(kv.Key) + @"\b", RegexOptions.IgnoreCase))
+                {
+                    if (!Overlaps(issues, m.Index, m.Length))
+                    {
+                        string rep = kv.Value;
+                        if (char.IsUpper(m.Value[0]) && char.IsLower(rep[0]))
+                            rep = char.ToUpper(rep[0]) + rep.Substring(1);
+                        issues.Add(new LocalIssue
+                        {
+                            Category = "Learned",
+                            Message = "Remembered fix: '" + m.Value + "' → '" + rep + "'",
+                            Offset = m.Index,
+                            Length = m.Length,
+                            Original = m.Value,
+                            Replacement = rep
+                        });
+                    }
+                }
+            }
+
             // 7. Full Windows built-in English dictionary spellchecker (100k+ words, <5ms)
             try
             {
@@ -578,6 +725,8 @@ namespace WriteFlowWindows
             _tokenPath = Path.Combine(appDir, "token.txt");
             if (File.Exists(_tokenPath)) _token = File.ReadAllText(_tokenPath).Trim();
 
+            LearnedRuleStore.Init(appDir);
+            LearnedRuleStore.SyncCloudRulesAsync(ApiBase);
             EnsureAutoStart(true);
 
             _trayIcon = new NotifyIcon
@@ -931,6 +1080,8 @@ namespace WriteFlowWindows
                     btnFix.Click += (s, e) =>
                     {
                         string updated = text.Substring(0, issCopy.Offset) + issCopy.Replacement + text.Substring(issCopy.Offset + issCopy.Length);
+                        LearnedRuleStore.RememberPersonal(issCopy.Original, issCopy.Replacement);
+                        LearnedRuleStore.SyncLearnAsync(ApiBase, _token, issCopy.Original, issCopy.Replacement, _mode);
                         WriteElementText(targetEl, targetHwnd, updated);
                         _lastText = updated;
                         _lastIssues = LocalOfflineEngine.Check(updated);
@@ -1012,6 +1163,8 @@ namespace WriteFlowWindows
                 btnFixAll.Click += (s, e) =>
                 {
                     string updated = LocalOfflineEngine.ApplyAll(text, issues);
+                    foreach (var iss in issues) LearnedRuleStore.RememberPersonal(iss.Original, iss.Replacement);
+                    LearnedRuleStore.SyncLearnAsync(ApiBase, _token, text, updated, _mode);
                     WriteElementText(targetEl, targetHwnd, updated);
                     _lastText = updated;
                     _lastIssues = LocalOfflineEngine.Check(updated);

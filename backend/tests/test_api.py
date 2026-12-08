@@ -116,6 +116,22 @@ class TestWriteFlowAPI(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertTrue(r.json()["accepted"])
 
+        # Learn + Rules flywheel: repeat an accepted fix twice -> appears in /rules
+        for _ in range(2):
+            r = self.client.post(
+                "/api/v1/learn",
+                headers=headers,
+                json={"original": "kindly revert back", "corrected": "please reply", "mode": "professional"},
+            )
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(r.json()["status"], "ok")
+
+        r = self.client.get("/api/v1/rules")
+        self.assertEqual(r.status_code, 200)
+        rules_data = r.json()
+        self.assertGreaterEqual(rules_data["count"], 7)
+        self.assertTrue(any(item["original"] == "kindly revert back" for item in rules_data["rules"]))
+
         # Revoke consent -> /check should not create log_id
         r = self.client.patch(
             "/api/v1/auth/consent",

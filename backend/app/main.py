@@ -1,5 +1,6 @@
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
+import difflib
 import hashlib
 import logging
 import secrets
@@ -86,6 +87,12 @@ class ResetPasswordRequest(BaseModel):
 
 class ConsentUpdateRequest(BaseModel):
     data_improvement_consent: bool
+
+
+class LearnRequest(BaseModel):
+    original: str = Field(min_length=1, max_length=500)
+    corrected: str = Field(min_length=1, max_length=500)
+    mode: str = Field(default="fluent", pattern="^(fluent|professional|concise)$")
 
 
 @app.get("/health")
@@ -288,4 +295,72 @@ def submit_feedback(
     log.accepted = req.accepted
     db.commit()
     return {"status": "ok", "log_id": log.id, "accepted": log.accepted}
+
+
+@app.post(f"{settings.API_PREFIX}/learn")
+def learn_correction(
+    req: LearnRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Sync an accepted local/offline correction to the cloud flywheel (respects consent)."""
+    if req.original.strip() == req.corrected.strip():
+        return {"status": "ignored"}
+    if not user.data_improvement_consent:
+        return {"status": "skipped", "reason": "consent_disabled"}
+    log = CorrectionLog(
+        user_id=user.id,
+        original_text=req.original.strip(),
+        corrected_text=req.corrected.strip(),
+        mode=req.mode,
+        accepted=True,
+    )
+    db.add(log)
+    db.commit()
+    return {"status": "ok", "log_id": log.id}
+
+
+_BASE_LEARNED_RULES = [
+    {"original": "wasn't worked", "replacement": "didn't work", "category": "Correctness"},
+    {"original": "wasnt worked", "replacement": "didn't work", "category": "Correctness"},
+    {"original": "don't made", "replacement": "don't make", "category": "Correctness"},
+    {"original": "still not worked", "replacement": "still not working", "category": "Correctness"},
+    {"original": "to teacher", "replacement": "to teach", "category": "Correctness"},
+    {"original": "try to solved", "replacement": "tried to solve", "category": "Correctness"},
+    {"original": "its wad", "replacement": "it was", "category": "Correctness"},
+]
+
+
+@app.get(f"{settings.API_PREFIX}/rules")
+def get_learned_rules(db: Session = Depends(get_db)):
+    """Return curated + community-mined phrase rules for <5ms offline clients."""
+    pair_counts: Counter = Counter()
+    rows = (
+        db.query(CorrectionLog.original_text, CorrectionLog.corrected_text)
+        .filter(CorrectionLog.accepted == True)  # noqa: E712
+        .order_by(CorrectionLog.id.desc())
+        .limit(500)
+        .all()
+    )
+    for orig, corr in rows:
+        o_words = orig.split()
+        c_words = corr.split()
+        if len(o_words) > 60 or len(c_words) > 60:
+            continue
+        sm = difflib.SequenceMatcher(None, o_words, c_words)
+        for tag, i1, i2, j1, j2 in sm.get_opcodes():
+            if tag == "replace" and 1 <= (i2 - i1) <= 3 and 1 <= (j2 - j1) <= 3:
+                src = " ".join(o_words[i1:i2]).strip(".,!?")
+                dst = " ".join(c_words[j1:j2]).strip(".,!?")
+                if src and dst and src.lower() != dst.lower() and len(src) >= 3:
+                    pair_counts[(src.lower(), dst)] += 1
+
+    rules = list(_BASE_LEARNED_RULES)
+    seen = {r["original"].lower() for r in rules}
+    for (src, dst), count in pair_counts.most_common(100):
+        if count >= 2 and src not in seen:
+            seen.add(src)
+            rules.append({"original": src, "replacement": dst, "category": "Learned"})
+
+    return {"version": 1, "count": len(rules), "rules": rules}
 
