@@ -123,6 +123,93 @@ namespace WriteFlowWindows
                 });
             }
 
+            // 2b. Auxiliary + wrong tense: "don't made" -> "don't make", "didn't worked" -> "didn't work", etc.
+            var auxPairs = new KeyValuePair<string, string>[]
+            {
+                new KeyValuePair<string, string>("made", "make"),
+                new KeyValuePair<string, string>("worked", "work"),
+                new KeyValuePair<string, string>("saw", "see"),
+                new KeyValuePair<string, string>("went", "go"),
+                new KeyValuePair<string, string>("had", "have"),
+                new KeyValuePair<string, string>("did", "do"),
+                new KeyValuePair<string, string>("took", "take"),
+                new KeyValuePair<string, string>("wrote", "write"),
+                new KeyValuePair<string, string>("tried", "try"),
+                new KeyValuePair<string, string>("showed", "show")
+            };
+            foreach (var pair in auxPairs)
+            {
+                foreach (Match m in Regex.Matches(text, @"\b(don't|do\s+not|didn't|did\s+not|doesn't|does\s+not|can't|cannot|won't|will\s+not)\s+" + pair.Key + @"\b", RegexOptions.IgnoreCase))
+                {
+                    string rep = m.Groups[1].Value + " " + pair.Value;
+                    issues.Add(new LocalIssue
+                    {
+                        Category = "Correctness",
+                        Message = "Use base verb '" + pair.Value + "' after '" + m.Groups[1].Value + "'.",
+                        Offset = m.Index,
+                        Length = m.Length,
+                        Original = m.Value,
+                        Replacement = rep
+                    });
+                }
+            }
+
+            // 2c. "was not see" -> "was not seen" / "wasn't seen", "its wad" -> "it was"
+            foreach (Match m in Regex.Matches(text, @"\b(was\s+not|wasn't|were\s+not|weren't)\s+see\b", RegexOptions.IgnoreCase))
+            {
+                string rep = m.Groups[1].Value + " seen";
+                issues.Add(new LocalIssue
+                {
+                    Category = "Correctness",
+                    Message = "Use '" + rep + "' instead of '" + m.Value + "'.",
+                    Offset = m.Index,
+                    Length = m.Length,
+                    Original = m.Value,
+                    Replacement = rep
+                });
+            }
+            foreach (Match m in Regex.Matches(text, @"\bits\s+wad\b", RegexOptions.IgnoreCase))
+            {
+                string rep = char.IsUpper(m.Value[0]) ? "It was" : "it was";
+                issues.Add(new LocalIssue
+                {
+                    Category = "Correctness",
+                    Message = "Did you mean '" + rep + "'?",
+                    Offset = m.Index,
+                    Length = m.Length,
+                    Original = m.Value,
+                    Replacement = rep
+                });
+            }
+
+            // 2d. Space before punctuation ("so ," -> "so,")
+            foreach (Match m in Regex.Matches(text, @"(?<=\S)\s+([,;:.!?])"))
+            {
+                issues.Add(new LocalIssue
+                {
+                    Category = "Correctness",
+                    Message = "Remove extra space before '" + m.Groups[1].Value + "'.",
+                    Offset = m.Index,
+                    Length = m.Length,
+                    Original = m.Value,
+                    Replacement = m.Groups[1].Value
+                });
+            }
+
+            // 2e. Sentence-initial "ok " -> "Okay, "
+            foreach (Match m in Regex.Matches(text, @"(?:^|(?<=[.!?]\s+))ok\b(?!ay)", RegexOptions.IgnoreCase))
+            {
+                issues.Add(new LocalIssue
+                {
+                    Category = "Correctness",
+                    Message = "Capitalize and punctuate: 'Okay,'",
+                    Offset = m.Index,
+                    Length = m.Length,
+                    Original = m.Value,
+                    Replacement = "Okay,"
+                });
+            }
+
             // 3. Clarity / Phrase rules
             foreach (var rule in PhraseRules)
             {
