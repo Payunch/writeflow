@@ -44,12 +44,72 @@ namespace WriteFlowWindows
         private static string _appDir = "";
         private static Dictionary<string, string> _personal = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private static Dictionary<string, string> _cloud = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        private static HashSet<string> _ignored = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         public static void Init(string appDir)
         {
             _appDir = appDir;
             LoadFile(Path.Combine(_appDir, "personal_rules.json"), _personal);
             LoadFile(Path.Combine(_appDir, "cloud_rules.json"), _cloud);
+            LoadIgnored(Path.Combine(_appDir, "personal_dict.json"));
+        }
+
+        private static void LoadIgnored(string path)
+        {
+            try
+            {
+                if (!File.Exists(path)) return;
+                var items = _json.Deserialize<List<string>>(File.ReadAllText(path, Encoding.UTF8));
+                if (items == null) return;
+                lock (_lock)
+                {
+                    foreach (var w in items) if (!string.IsNullOrWhiteSpace(w)) _ignored.Add(w.Trim());
+                }
+            }
+            catch { }
+        }
+
+        public static bool IsIgnored(string word)
+        {
+            if (string.IsNullOrWhiteSpace(word)) return false;
+            lock (_lock) return _ignored.Contains(word.Trim());
+        }
+
+        public static void IgnoreWord(string word)
+        {
+            if (string.IsNullOrWhiteSpace(word)) return;
+            lock (_lock)
+            {
+                _ignored.Add(word.Trim());
+                try
+                {
+                    if (!string.IsNullOrEmpty(_appDir))
+                        File.WriteAllText(Path.Combine(_appDir, "personal_dict.json"), _json.Serialize(new List<string>(_ignored)), Encoding.UTF8);
+                }
+                catch { }
+            }
+        }
+
+        public static void RemovePersonal(string key)
+        {
+            if (string.IsNullOrWhiteSpace(key)) return;
+            lock (_lock)
+            {
+                if (_personal.Remove(key.Trim()))
+                {
+                    try
+                    {
+                        if (!string.IsNullOrEmpty(_appDir))
+                            File.WriteAllText(Path.Combine(_appDir, "personal_rules.json"), _json.Serialize(_personal), Encoding.UTF8);
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        public static Dictionary<string, string> GetPersonalSnapshot()
+        {
+            lock (_lock) return new Dictionary<string, string>(_personal, StringComparer.OrdinalIgnoreCase);
         }
 
         private static void LoadFile(string path, Dictionary<string, string> target)
@@ -192,7 +252,10 @@ namespace WriteFlowWindows
             { "arent", "aren't" }, { "werent", "weren't" }, { "shouldnt", "shouldn't" },
             { "couldnt", "couldn't" }, { "wouldnt", "wouldn't" }, { "ive", "I've" },
             { "im", "I'm" }, { "evevn", "even" }, { "okey", "Okay" },
-            { "grammeer", "grammar" }, { "englissh", "English" }
+            { "grammeer", "grammar" }, { "englissh", "English" },
+            { "rmemeber", "remember" }, { "workds", "words" }, { "saome", "some" },
+            { "conmon", "common" }, { "grammtical", "grammatical" }, { "nened", "need" },
+            { "predsferefese", "preferences" }
         };
 
         private static readonly KeyValuePair<string, string>[] PhraseRules = new KeyValuePair<string, string>[]
@@ -259,7 +322,15 @@ namespace WriteFlowWindows
                 new KeyValuePair<string, string>("took", "take"),
                 new KeyValuePair<string, string>("wrote", "write"),
                 new KeyValuePair<string, string>("tried", "try"),
-                new KeyValuePair<string, string>("showed", "show")
+                new KeyValuePair<string, string>("showed", "show"),
+                new KeyValuePair<string, string>("knew", "know"),
+                new KeyValuePair<string, string>("came", "come"),
+                new KeyValuePair<string, string>("got", "get"),
+                new KeyValuePair<string, string>("told", "tell"),
+                new KeyValuePair<string, string>("gave", "give"),
+                new KeyValuePair<string, string>("found", "find"),
+                new KeyValuePair<string, string>("felt", "feel"),
+                new KeyValuePair<string, string>("thought", "think")
             };
             foreach (var pair in auxPairs)
             {
@@ -332,6 +403,28 @@ namespace WriteFlowWindows
                     Original = m.Value,
                     Replacement = "Okay,"
                 });
+            }
+
+            // 2f. Common English grammatical rules (agreement, modals, articles, redundancy)
+            foreach (Match m in Regex.Matches(text, @"\b(he|she|it)\s+don't\b", RegexOptions.IgnoreCase))
+                issues.Add(new LocalIssue { Category = "Correctness", Message = "Use 'doesn't' with '" + m.Groups[1].Value + "'.", Offset = m.Index, Length = m.Length, Original = m.Value, Replacement = m.Groups[1].Value + " doesn't" });
+            foreach (Match m in Regex.Matches(text, @"\b(I|you|we|they)\s+doesn't\b", RegexOptions.IgnoreCase))
+                issues.Add(new LocalIssue { Category = "Correctness", Message = "Use 'don't' with '" + m.Groups[1].Value + "'.", Offset = m.Index, Length = m.Length, Original = m.Value, Replacement = m.Groups[1].Value + " don't" });
+            foreach (Match m in Regex.Matches(text, @"\b(could|should|would)\s+of\b", RegexOptions.IgnoreCase))
+                issues.Add(new LocalIssue { Category = "Correctness", Message = "Use '" + m.Groups[1].Value + " have'.", Offset = m.Index, Length = m.Length, Original = m.Value, Replacement = m.Groups[1].Value + " have" });
+            foreach (Match m in Regex.Matches(text, @"\bmore\s+(better|faster|easier|harder|cheaper|simpler|stronger)\b", RegexOptions.IgnoreCase))
+                issues.Add(new LocalIssue { Category = "Correctness", Message = "Avoid double comparative: use '" + m.Groups[1].Value + "'.", Offset = m.Index, Length = m.Length, Original = m.Value, Replacement = m.Groups[1].Value });
+            foreach (Match m in Regex.Matches(text, @"\b(revert|return|reply)\s+back\b", RegexOptions.IgnoreCase))
+                issues.Add(new LocalIssue { Category = "Clarity", Message = "Redundant 'back': use '" + m.Groups[1].Value + "'.", Offset = m.Index, Length = m.Length, Original = m.Value, Replacement = m.Groups[1].Value });
+            foreach (Match m in Regex.Matches(text, @"\bdiscuss\s+about\b", RegexOptions.IgnoreCase))
+                issues.Add(new LocalIssue { Category = "Clarity", Message = "Use 'discuss' without 'about'.", Offset = m.Index, Length = m.Length, Original = m.Value, Replacement = char.IsUpper(m.Value[0]) ? "Discuss" : "discuss" });
+            foreach (Match m in Regex.Matches(text, @"\b(we|they|you)\s+tiring\b", RegexOptions.IgnoreCase))
+                issues.Add(new LocalIssue { Category = "Correctness", Message = "Did you mean '" + m.Groups[1].Value + " are trying'?", Offset = m.Index, Length = m.Length, Original = m.Value, Replacement = m.Groups[1].Value + " are trying" });
+            foreach (Match m in Regex.Matches(text, @"\b([aA])\s+([aeiouAEIOU][a-zA-Z]{2,})\b"))
+            {
+                string w2 = m.Groups[2].Value.ToLower();
+                if (!w2.StartsWith("uni") && !w2.StartsWith("use") && !w2.StartsWith("one"))
+                    issues.Add(new LocalIssue { Category = "Correctness", Message = "Use 'an' before vowel sound.", Offset = m.Index, Length = m.Length, Original = m.Value, Replacement = (m.Groups[1].Value == "A" ? "An " : "an ") + m.Groups[2].Value });
             }
 
             // 3. Clarity / Phrase rules
@@ -510,7 +603,7 @@ namespace WriteFlowWindows
                     int len = _spellBox.GetSpellingErrorLength(idx);
                     if (len <= 0 || idx + len > text.Length) break;
                     string word = text.Substring(idx, len);
-                    if (!TechWhitelist.Contains(word) && !Overlaps(issues, idx, len))
+                    if (!TechWhitelist.Contains(word) && !LearnedRuleStore.IsIgnored(word) && !Overlaps(issues, idx, len))
                     {
                         var err = _spellBox.GetSpellingError(idx);
                         string best = null;
@@ -833,6 +926,7 @@ namespace WriteFlowWindows
             }
             menu.Items.Add(langMenu);
 
+            menu.Items.Add("Word Preferences & Dictionary...", null, (s, e) => ShowWordPreferencesDialog());
             menu.Items.Add("Sign In (for Cloud AI Rewrite)...", null, (s, e) => ShowLoginDialog());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Exit", null, (s, e) => ExitApp());
@@ -878,6 +972,7 @@ namespace WriteFlowWindows
 
                 if (text != _lastText)
                 {
+                    LearnFromManualEdit(_lastText, text, _lastIssues);
                     _lastText = text;
                     _lastIssues = LocalOfflineEngine.Check(text);
                 }
@@ -1069,14 +1164,32 @@ namespace WriteFlowWindows
                     var btnFix = new Button
                     {
                         Text = issCopy.Replacement,
-                        Left = 324,
+                        Left = 304,
                         Top = 14,
-                        Width = 96,
+                        Width = 86,
                         Height = 30,
                         BackColor = Color.FromArgb(16, 185, 129),
                         ForeColor = Color.FromArgb(2, 6, 23),
                         FlatStyle = FlatStyle.Flat,
                         Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
+                    };
+                    var btnIgnore = new Button
+                    {
+                        Text = "×",
+                        Left = 394,
+                        Top = 14,
+                        Width = 28,
+                        Height = 30,
+                        BackColor = Color.FromArgb(30, 41, 59),
+                        ForeColor = Color.FromArgb(148, 163, 184),
+                        FlatStyle = FlatStyle.Flat,
+                        Font = new Font("Segoe UI", 9f, FontStyle.Bold)
+                    };
+                    btnIgnore.Click += (s, e) =>
+                    {
+                        LearnedRuleStore.IgnoreWord(issCopy.Original);
+                        _lastIssues = LocalOfflineEngine.Check(text);
+                        form.Close();
                     };
                     btnFix.Click += (s, e) =>
                     {
@@ -1090,6 +1203,7 @@ namespace WriteFlowWindows
                     };
                     row.Controls.Add(lbl);
                     row.Controls.Add(btnFix);
+                    row.Controls.Add(btnIgnore);
                     listPanel.Controls.Add(row);
                 }
             }
@@ -1207,6 +1321,92 @@ namespace WriteFlowWindows
                 try { Clipboard.SetText(previousClipboard); } catch { }
                 _trayIcon.ShowBalloonTip(1500, "WriteFlow Offline", "✓ Looking good!", ToolTipIcon.Info);
             }
+        }
+
+        private void LearnFromManualEdit(string prevText, string currText, List<LocalIssue> prevIssues)
+        {
+            if (string.IsNullOrWhiteSpace(prevText) || string.IsNullOrWhiteSpace(currText) || prevIssues == null || prevIssues.Count == 0) return;
+            try
+            {
+                string[] wPrev = prevText.Trim().Split(new[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                string[] wCurr = currText.Trim().Split(new[] { ' ', '\r', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                if (wPrev.Length != wCurr.Length) return;
+                int diffIdx = -1;
+                for (int i = 0; i < wPrev.Length; i++)
+                {
+                    if (wPrev[i] != wCurr[i])
+                    {
+                        if (diffIdx >= 0) return;
+                        diffIdx = i;
+                    }
+                }
+                if (diffIdx < 0) return;
+                string oldW = wPrev[diffIdx].Trim('.', ',', '!', '?', ';', ':');
+                string newW = wCurr[diffIdx].Trim('.', ',', '!', '?', ';', ':');
+                if (oldW.Length < 3 || newW.Length < 2 || oldW.Equals(newW, StringComparison.OrdinalIgnoreCase)) return;
+                foreach (var iss in prevIssues)
+                {
+                    if (iss.Original != null && iss.Original.Equals(oldW, StringComparison.OrdinalIgnoreCase))
+                    {
+                        LearnedRuleStore.RememberPersonal(oldW, newW);
+                        LearnedRuleStore.SyncLearnAsync(ApiBase, _token, oldW, newW, _mode);
+                        break;
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private void ShowWordPreferencesDialog()
+        {
+            var form = new Form
+            {
+                Text = "WriteFlow — Word Preferences",
+                Width = 460,
+                Height = 380,
+                StartPosition = FormStartPosition.CenterScreen,
+                TopMost = true,
+                FormBorderStyle = FormBorderStyle.FixedDialog,
+                MaximizeBox = false,
+                BackColor = Color.FromArgb(15, 23, 42),
+                ForeColor = Color.FromArgb(241, 245, 249)
+            };
+            var list = new ListBox { Left = 14, Top = 14, Width = 416, Height = 220, BackColor = Color.FromArgb(2, 6, 23), ForeColor = Color.White };
+            Action reload = () =>
+            {
+                list.Items.Clear();
+                foreach (var kv in LearnedRuleStore.GetPersonalSnapshot())
+                    list.Items.Add(kv.Key + " -> " + kv.Value);
+            };
+            reload();
+
+            var txtWrong = new TextBox { Left = 14, Top = 248, Width = 155 };
+            var lblArrow = new Label { Text = "→", Left = 175, Top = 250, Width = 20 };
+            var txtPref = new TextBox { Left = 198, Top = 248, Width = 155 };
+            var btnAdd = new Button { Text = "Add", Left = 360, Top = 246, Width = 70, Height = 25, BackColor = Color.FromArgb(16, 185, 129), ForeColor = Color.FromArgb(2, 6, 23), FlatStyle = FlatStyle.Flat };
+            btnAdd.Click += (s, e) =>
+            {
+                LearnedRuleStore.RememberPersonal(txtWrong.Text, txtPref.Text);
+                txtWrong.Clear();
+                txtPref.Clear();
+                reload();
+            };
+
+            var btnDel = new Button { Text = "Delete Selected", Left = 14, Top = 290, Width = 130, Height = 28, BackColor = Color.FromArgb(30, 41, 59), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+            btnDel.Click += (s, e) =>
+            {
+                if (list.SelectedItem == null) return;
+                string line = list.SelectedItem.ToString();
+                int idx = line.IndexOf(" -> ");
+                if (idx > 0) LearnedRuleStore.RemovePersonal(line.Substring(0, idx));
+                reload();
+            };
+
+            var btnClose = new Button { Text = "Close", Left = 350, Top = 290, Width = 80, Height = 28, BackColor = Color.FromArgb(30, 41, 59), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+            btnClose.Click += (s, e) => form.Close();
+
+            form.Controls.AddRange(new Control[] { list, txtWrong, lblArrow, txtPref, btnAdd, btnDel, btnClose });
+            form.ShowDialog();
         }
 
         private void EnsureLocalCoeditServerAsync()

@@ -199,6 +199,56 @@ def detect_grammar_issues(text: str) -> List[Dict[str, Any]]:
             "severity": "critical"
         })
 
+    # 0c. Subject-auxiliary & modal-have & comparative grammar rules
+    for m in re.finditer(r"\b(he|she|it)\s+don't\b", text, re.IGNORECASE):
+        rep = m.group(1) + " doesn't"
+        issues.append({
+            "category": "Correctness", "subcategory": "Grammar", "rule_id": "SUBJ_DONT_DOESNT",
+            "message": f"Use '{rep}' instead of '{m.group(0)}'.",
+            "offset": m.start(), "length": m.end() - m.start(),
+            "original": m.group(0), "replacements": [rep], "severity": "critical"
+        })
+    for m in re.finditer(r"\b(I|you|we|they)\s+doesn't\b", text, re.IGNORECASE):
+        rep = m.group(1) + " don't"
+        issues.append({
+            "category": "Correctness", "subcategory": "Grammar", "rule_id": "SUBJ_DOESNT_DONT",
+            "message": f"Use '{rep}' instead of '{m.group(0)}'.",
+            "offset": m.start(), "length": m.end() - m.start(),
+            "original": m.group(0), "replacements": [rep], "severity": "critical"
+        })
+    for m in re.finditer(r"\b(could|should|would)\s+of\b", text, re.IGNORECASE):
+        rep = m.group(1) + " have"
+        issues.append({
+            "category": "Correctness", "subcategory": "Grammar", "rule_id": "MODAL_OF_HAVE",
+            "message": f"Use '{rep}' instead of '{m.group(0)}'.",
+            "offset": m.start(), "length": m.end() - m.start(),
+            "original": m.group(0), "replacements": [rep], "severity": "critical"
+        })
+    for m in re.finditer(r"\bmore\s+(better|faster|easier|harder|cheaper|simpler|stronger)\b", text, re.IGNORECASE):
+        rep = m.group(1)
+        issues.append({
+            "category": "Correctness", "subcategory": "Grammar", "rule_id": "DOUBLE_COMPARATIVE",
+            "message": f"Avoid double comparative: use '{rep}'.",
+            "offset": m.start(), "length": m.end() - m.start(),
+            "original": m.group(0), "replacements": [rep], "severity": "critical"
+        })
+    for m in re.finditer(r"\b(revert|return|reply)\s+back\b", text, re.IGNORECASE):
+        rep = m.group(1)
+        issues.append({
+            "category": "Clarity", "subcategory": "Redundancy", "rule_id": "REDUNDANT_BACK",
+            "message": f"'{m.group(0)}' is redundant; use '{rep}'.",
+            "offset": m.start(), "length": m.end() - m.start(),
+            "original": m.group(0), "replacements": [rep], "severity": "warning"
+        })
+    for m in re.finditer(r"\b(we|they|you)\s+tiring\b", text, re.IGNORECASE):
+        rep = m.group(1) + " are trying"
+        issues.append({
+            "category": "Correctness", "subcategory": "Grammar", "rule_id": "MISSING_ARE_TRYING",
+            "message": f"Did you mean '{rep}'?",
+            "offset": m.start(), "length": m.end() - m.start(),
+            "original": m.group(0), "replacements": [rep], "severity": "critical"
+        })
+
     # 1. Colloquial OK: oKey, okey, o.k., oK -> Okay / OK, and "Ok lets" -> "Okay, let's"
     # If followed by 'me', 'him', 'her', 'them', 'us', it is a causative/permissive verb ('let me'), NEVER 'let's me'!
     for m in re.finditer(r"\b(oKey|okey|oK|o\.k\.|[oO]k)\s+let\s+(me|him|her|them|us)\b", text, re.IGNORECASE):

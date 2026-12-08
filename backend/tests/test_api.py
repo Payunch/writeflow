@@ -107,6 +107,19 @@ class TestWriteFlowAPI(unittest.TestCase):
         self.assertIn("Still not working.", reg_body["corrected"])
         self.assertIn("didn't work properly", reg_body["corrected"])
 
+        # Common grammar rules check
+        with patch("app.engine.httpx.AsyncClient.post", new=AsyncMock(side_effect=RuntimeError("offline"))):
+            r = self.client.post(
+                "/api/v1/check",
+                headers=headers,
+                json={"text": "He don't know it could of been more better.", "mode": "fluent", "fast": True},
+            )
+        self.assertEqual(r.status_code, 200)
+        rule_ids = {iss.get("rule_id") for iss in r.json()["issues"]}
+        self.assertIn("SUBJ_DONT_DOESNT", rule_ids)
+        self.assertIn("MODAL_OF_HAVE", rule_ids)
+        self.assertIn("DOUBLE_COMPARATIVE", rule_ids)
+
         # Feedback
         r = self.client.post(
             "/api/v1/feedback",
