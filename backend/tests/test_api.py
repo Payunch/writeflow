@@ -87,13 +87,13 @@ class TestWriteFlowAPI(unittest.TestCase):
         self.assertTrue(any("category" in iss for iss in body["issues"]))
         self.assertIsNotNone(body["log_id"])
 
-        # Regression: "Still not worked," rule + fast mode + en-GB + tech whitelist
+        # Regression: "Still not worked," + "wasn't worked" rules + fast mode + en-GB + tech whitelist
         with patch("app.engine.httpx.AsyncClient.post", new=AsyncMock(side_effect=RuntimeError("offline"))):
             r = self.client.post(
                 "/api/v1/check",
                 headers=headers,
                 json={
-                    "text": "Still not worked, we need to check fastapi and jwt in our repo.",
+                    "text": "Still not worked, we need to check fastapi and jwt in our repo. It wasn't worked properly.",
                     "mode": "fluent",
                     "lang": "en-GB",
                     "fast": True,
@@ -102,8 +102,10 @@ class TestWriteFlowAPI(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         reg_body = r.json()
         self.assertTrue(any(iss.get("rule_id") == "STILL_NOT_WORKED" for iss in reg_body["issues"]))
+        self.assertTrue(any(iss.get("rule_id") == "AUX_WORKED_MISMATCH" for iss in reg_body["issues"]))
         self.assertFalse(any(iss.get("rule_id") == "SPELL_OFFLINE" for iss in reg_body["issues"]))
         self.assertIn("Still not working.", reg_body["corrected"])
+        self.assertIn("didn't work properly", reg_body["corrected"])
 
         # Feedback
         r = self.client.post(

@@ -191,6 +191,7 @@ async def rewrite_with_llm(text: str, mode: str = "fluent", lang: str = "en-US")
     instruction = mode_instructions.get(mode, mode_instructions["fluent"])
     prompt = (
         f"You are an expert Grammarly-level editor. {instruction}\n"
+        "Always fix auxiliary/tense mismatches (e.g. 'wasn't worked' -> 'didn't work', 'still not worked' -> 'still not working', 'try to solved' -> 'tried to solve').\n"
         "Return ONLY the corrected text, with no quotes, no preamble, and no explanation.\n\n"
         f"Text:\n{text}"
     )

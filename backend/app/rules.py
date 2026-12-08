@@ -183,6 +183,22 @@ def detect_grammar_issues(text: str) -> List[Dict[str, Any]]:
             "severity": "critical"
         })
 
+    # 0b. Wrong auxiliary + past tense: "wasn't worked" / "was not worked" / "wasn't work" -> "didn't work"
+    for m in re.finditer(r"\b(wasn't|wasnt|was\s+not|weren't|werent|were\s+not)\s+(worked|work)\b", text, re.IGNORECASE):
+        aux = m.group(1)
+        rep = "Didn't work" if aux[0].isupper() else "didn't work"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "AUX_WORKED_MISMATCH",
+            "message": f"Use '{rep}' instead of '{m.group(0)}'.",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": m.group(0),
+            "replacements": [rep],
+            "severity": "critical"
+        })
+
     # 1. Colloquial OK: oKey, okey, o.k., oK -> Okay / OK, and "Ok lets" -> "Okay, let's"
     # If followed by 'me', 'him', 'her', 'them', 'us', it is a causative/permissive verb ('let me'), NEVER 'let's me'!
     for m in re.finditer(r"\b(oKey|okey|oK|o\.k\.|[oO]k)\s+let\s+(me|him|her|them|us)\b", text, re.IGNORECASE):
