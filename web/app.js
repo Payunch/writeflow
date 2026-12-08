@@ -11,6 +11,7 @@ function apiUrl(path) {
 }
 
 let isRegister = false;
+let isGuestMode = false;
 let currentLogId = null;
 
 const authSection = document.getElementById("auth-section");
@@ -47,18 +48,38 @@ tabRegister.onclick = () => setMode(true);
 function updateView() {
   const token = localStorage.getItem("writeflow_token");
   const email = localStorage.getItem("writeflow_email");
+  const guestBanner = document.getElementById("guest-banner");
   if (token) {
+    isGuestMode = false;
     authSection.classList.add("hidden");
     editorSection.classList.remove("hidden");
+    if (guestBanner) guestBanner.classList.add("hidden");
     userBar.classList.remove("hidden");
     userBar.classList.add("flex");
     userEmailEl.textContent = email || "";
+  } else if (isGuestMode) {
+    authSection.classList.add("hidden");
+    editorSection.classList.remove("hidden");
+    if (guestBanner) guestBanner.classList.remove("hidden");
+    userBar.classList.add("hidden");
   } else {
     authSection.classList.remove("hidden");
     editorSection.classList.add("hidden");
+    if (guestBanner) guestBanner.classList.add("hidden");
     userBar.classList.add("hidden");
   }
 }
+
+document.getElementById("guest-try-btn").onclick = () => {
+  isGuestMode = true;
+  updateView();
+};
+
+document.getElementById("guest-signup-btn").onclick = () => {
+  isGuestMode = false;
+  setMode(true);
+  updateView();
+};
 
 document.getElementById("logout-btn").onclick = () => {
   localStorage.removeItem("writeflow_token");
@@ -261,13 +282,17 @@ async function runCheck() {
   editorError.classList.add("hidden");
 
   try {
-    const res = await fetch(apiUrl("/check"), {
+    const token = localStorage.getItem("writeflow_token");
+    const endpoint = token ? "/check" : "/try";
+    const headers = { "Content-Type": "application/json" };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const payload = token
+      ? { text: rawText, mode: modeSelect.value }
+      : { text: rawText.slice(0, 1000), lang: "en-US", data_improvement_consent: true };
+    const res = await fetch(apiUrl(endpoint), {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${localStorage.getItem("writeflow_token")}`,
-      },
-      body: JSON.stringify({ text: rawText, mode: modeSelect.value }),
+      headers,
+      body: JSON.stringify(payload),
     });
     if (seq !== activeCheckSeq) return;
     if (res.status === 401) {

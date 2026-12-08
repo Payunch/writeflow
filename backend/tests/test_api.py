@@ -145,6 +145,19 @@ class TestWriteFlowAPI(unittest.TestCase):
         self.assertGreaterEqual(rules_data["count"], 7)
         self.assertTrue(any(item["original"] == "kindly revert back" for item in rules_data["rules"]))
 
+        # Guest /try + /stats
+        with patch("app.engine.httpx.AsyncClient.post", new=AsyncMock(side_effect=RuntimeError("offline"))):
+            r = self.client.post(
+                "/api/v1/try",
+                json={"text": "It wasn't worked properly.", "lang": "en-US", "data_improvement_consent": True},
+            )
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("didn't work", r.json()["corrected"])
+
+        r = self.client.get("/api/v1/stats")
+        self.assertEqual(r.status_code, 200)
+        self.assertGreaterEqual(r.json()["total_logs"], 1)
+
         # Revoke consent -> /check should not create log_id
         r = self.client.patch(
             "/api/v1/auth/consent",

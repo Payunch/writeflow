@@ -71,6 +71,12 @@ class TextRequest(BaseModel):
     fast: bool = False
 
 
+class GuestTryRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    lang: str = Field(default="en-US", pattern="^(en-US|en-GB)$")
+    data_improvement_consent: bool = False
+
+
 class FeedbackRequest(BaseModel):
     log_id: int
     accepted: bool
@@ -289,6 +295,47 @@ async def check_text(
         "issues": issues,
         "stats": analyze_readability(req.text),
         "log_id": log_id,
+    }
+
+
+@app.post(f"{settings.API_PREFIX}/try")
+async def guest_try_check(
+    req: GuestTryRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Rate-limited fast check for anonymous visitors to try WriteFlow before signing up."""
+    _enforce_rate_limit(request, "guest_try", limit=6, window_sec=60)
+    issues = await check_with_languagetool(req.text, lang=req.lang)
+    corrected = _apply_deterministic_fixes(req.text, issues)
+    if req.data_improvement_consent and corrected != req.text:
+        db.add(CorrectionLog(
+            user_id=None,
+            original_text=req.text,
+            corrected_text=corrected,
+            mode="fluent",
+            accepted=False,
+        ))
+        db.commit()
+    return {
+        "original": req.text,
+        "corrected": corrected,
+        "issues": issues,
+        "stats": analyze_readability(req.text),
+        "log_id": None,
+    }
+
+
+@app.get(f"{settings.API_PREFIX}/stats")
+def get_public_stats(db: Session = Depends(get_db)):
+    """Aggregate dataset & user growth metrics (no PII)."""
+    users_count = db.query(User).count()
+    total_logs = db.query(CorrectionLog).count()
+    accepted_logs = db.query(CorrectionLog).filter(CorrectionLog.accepted == True).count()  # noqa: E712
+    return {
+        "users": users_count,
+        "total_logs": total_logs,
+        "accepted_logs": accepted_logs,
     }
 
 

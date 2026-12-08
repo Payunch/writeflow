@@ -1,60 +1,111 @@
-"""Export consented CorrectionLog entries into anonymized CoEdIT/LoRA JSONL."""
+"""Export anonymized accepted WriteFlow corrections into CoEdIT / LoRA training JSONL.
+
+Usage:
+    python scripts/export_dataset.py --out dataset.jsonl
+    python scripts/export_dataset.py --out dataset.jsonl --mix-public 5000
+"""
 import argparse
 import json
+from pathlib import Path
 import re
 import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
 
-from app.db import CorrectionLog, SessionLocal, User  # noqa: E402
+from app.db import CorrectionLog, SessionLocal  # noqa: E402
 
-EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
-PHONE_RE = re.compile(r"\b(?:\+?\d{1,3}[-.\s]?)?(?:\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4})\b")
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_PHONE_RE = re.compile(r"\b(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)?\d{3}[\s.-]?\d{4}\b")
+_URL_RE = re.compile(r"https?://\S+")
+
+_PREFIX_BY_MODE = {
+    "fluent": "Make this text fluent and fix all grammar and spelling errors: ",
+    "professional": "Make this text more formal: ",
+    "concise": "Make this text more concise: ",
+}
 
 
-def strip_pii(text: str) -> str:
-    text = EMAIL_RE.sub("[EMAIL]", text)
-    text = PHONE_RE.sub("[PHONE]", text)
+def scrub_pii(text: str) -> str:
+    text = _EMAIL_RE.sub("[EMAIL]", text)
+    text = _URL_RE.sub("[URL]", text)
+    text = _PHONE_RE.sub("[PHONE]", text)
     return text.strip()
 
 
-def export_jsonl(output_path: Path, accepted_only: bool = True) -> int:
+def export_user_pairs(include_unaccepted: bool = False):
     db = SessionLocal()
-    count = 0
     try:
-        query = (
-            db.query(CorrectionLog)
-            .join(User, CorrectionLog.user_id == User.id)
-            .filter(User.data_improvement_consent.is_(True))
-        )
-        if accepted_only:
-            query = query.filter(CorrectionLog.accepted.is_(True))
-
-        with output_path.open("w", encoding="utf-8") as f:
-            for row in query.all():
-                orig = strip_pii(row.original_text or "")
-                corr = strip_pii(row.corrected_text or "")
-                if not orig or not corr or orig == corr:
-                    continue
-                record = {
-                    "input": f"Fix grammatical errors in this sentence: {orig}",
-                    "output": corr,
-                    "mode": row.mode,
-                }
-                f.write(json.dumps(record, ensure_ascii=False) + "\n")
-                count += 1
+        q = db.query(CorrectionLog)
+        if not include_unaccepted:
+            q = q.filter(CorrectionLog.accepted == True)  # noqa: E712
+        rows = q.order_by(CorrectionLog.id.asc()).all()
+        seen = set()
+        records = []
+        for r in rows:
+            orig = scrub_pii(r.original_text or "")
+            corr = scrub_pii(r.corrected_text or "")
+            if not orig or not corr or orig == corr:
+                continue
+            key = (orig, corr, r.mode)
+            if key in seen:
+                continue
+            seen.add(key)
+            prefix = _PREFIX_BY_MODE.get(r.mode, _PREFIX_BY_MODE["fluent"])
+            records.append({
+                "input": prefix + orig,
+                "output": corr,
+                "mode": r.mode,
+                "source": "writeflow_users",
+            })
+        return records
     finally:
         db.close()
-    return count
+
+
+def fetch_public_coedit_samples(limit: int):
+    if limit <= 0:
+        return []
+    try:
+        from datasets import load_dataset
+    except ImportError:
+        print("Optional 'datasets' package not installed; skipping HuggingFace public mix.", file=sys.stderr)
+        return []
+    ds = load_dataset("grammarly/coedit", split=f"train[:{limit}]")
+    out = []
+    for row in ds:
+        src = (row.get("src") or "").strip()
+        tgt = (row.get("tgt") or "").strip()
+        if src and tgt and src != tgt:
+            out.append({
+                "input": src,
+                "output": tgt,
+                "mode": row.get("task", "gec"),
+                "source": "grammarly_coedit_public",
+            })
+    return out
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Export WriteFlow training dataset to JSONL.")
+    parser.add_argument("--out", default="writeflow_dataset.jsonl", help="Output JSONL path")
+    parser.add_argument("--include-unaccepted", action="store_true", help="Also include unaccepted logs")
+    parser.add_argument("--mix-public", type=int, default=0, help="Number of grammarly/coedit public rows to mix in")
+    args = parser.parse_args()
+
+    records = export_user_pairs(include_unaccepted=args.include_unaccepted)
+    public_records = fetch_public_coedit_samples(args.mix_public)
+    all_records = records + public_records
+
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with out_path.open("w", encoding="utf-8") as f:
+        for rec in all_records:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+    print(f"Exported {len(records)} user pairs + {len(public_records)} public pairs -> {out_path}")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Export anonymized WriteFlow training dataset.")
-    parser.add_argument("-o", "--output", default="dataset.jsonl", help="Output JSONL path")
-    parser.add_argument("--all-consented", action="store_true", help="Include unaccepted consented logs")
-    args = parser.parse_args()
-
-    out = Path(args.output)
-    exported = export_jsonl(out, accepted_only=not args.all_consented)
-    print(f"Exported {exported} training pairs to {out}")
+    main()

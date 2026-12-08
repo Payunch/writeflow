@@ -137,9 +137,13 @@
     const start = issue.offset;
     const end = start + issue.length;
     if (start < 0 || end > text.length) return;
-    setElText(activeEl, text.slice(0, start) + rep + text.slice(end));
+    const origSlice = text.slice(start, end);
+    const updated = text.slice(0, start) + rep + text.slice(end);
+    setElText(activeEl, updated);
     if (currentData?.log_id) {
       chrome.runtime.sendMessage({ type: "FEEDBACK", log_id: currentData.log_id, accepted: true });
+    } else {
+      chrome.runtime.sendMessage({ type: "LEARN", original: origSlice, corrected: rep });
     }
     panelOpen = false;
     scheduleCheck(activeEl);
@@ -148,7 +152,8 @@
   function applyAll() {
     if (!activeEl || !currentData) return;
     const issues = currentData.issues || [];
-    let updated = getElText(activeEl);
+    const origText = getElText(activeEl);
+    let updated = origText;
     let lastStart = Infinity;
     const sorted = [...issues]
       .filter((i) => i.replacements && i.replacements.length)
@@ -168,6 +173,8 @@
     setElText(activeEl, updated);
     if (currentData.log_id) {
       chrome.runtime.sendMessage({ type: "FEEDBACK", log_id: currentData.log_id, accepted: true });
+    } else if (updated !== origText) {
+      chrome.runtime.sendMessage({ type: "LEARN", original: origText, corrected: updated });
     }
     panelOpen = false;
     scheduleCheck(activeEl);

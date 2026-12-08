@@ -143,4 +143,22 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       }).catch(() => {});
     });
   }
+
+  if (msg.type === "LEARN") {
+    chrome.storage.local.get(["writeflow_token", "writeflow_mode"], async ({ writeflow_token, writeflow_mode }) => {
+      if (!writeflow_token || !msg.original || !msg.corrected) return;
+      fetch(`${API_BASE}/learn`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${writeflow_token}`,
+        },
+        body: JSON.stringify({
+          original: msg.original,
+          corrected: msg.corrected,
+          mode: writeflow_mode || "fluent",
+        }),
+      }).catch(() => {});
+    });
+  }
 });
