@@ -21,6 +21,9 @@ class Settings(BaseSettings):
 
     MAX_TEXT_LENGTH: int = 5000
     CORS_ORIGINS: list[str] = ["*"]
+    FRONTEND_URL: str = "https://writeflow.141.148.222.24.sslip.io"
+    RESEND_API_KEY: str = ""
+    RESEND_FROM_EMAIL: str = "WriteFlow AI <onboarding@resend.dev>"
 
     @model_validator(mode="after")
     def validate_production_secrets(self):

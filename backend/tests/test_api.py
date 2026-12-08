@@ -1,0 +1,123 @@
+import os
+import tempfile
+import unittest
+from unittest.mock import AsyncMock, patch
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.db import Base, get_db
+from app.main import _RATE_BUCKETS, app
+
+
+class TestWriteFlowAPI(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+        cls._tmp.close()
+        cls.engine = create_engine(
+            f"sqlite:///{cls._tmp.name}",
+            connect_args={"check_same_thread": False},
+        )
+        cls.TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=cls.engine)
+        Base.metadata.create_all(bind=cls.engine)
+
+        def override_get_db():
+            db = cls.TestingSessionLocal()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        cls.client = TestClient(app)
+
+    @classmethod
+    def tearDownClass(cls):
+        app.dependency_overrides.clear()
+        cls.engine.dispose()
+        if os.path.exists(cls._tmp.name):
+            os.unlink(cls._tmp.name)
+
+    def setUp(self):
+        _RATE_BUCKETS.clear()
+
+    def test_health(self):
+        r = self.client.get("/health")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["status"], "ok")
+
+    def test_full_auth_check_feedback_and_erasure_flow(self):
+        email = "tester@example.com"
+        password = "StrongPassword123!"
+
+        # Consent required
+        r = self.client.post(
+            "/api/v1/auth/register",
+            json={"email": email, "password": password, "data_improvement_consent": False},
+        )
+        self.assertEqual(r.status_code, 400)
+
+        # Register
+        r = self.client.post(
+            "/api/v1/auth/register",
+            json={"email": email, "password": password, "data_improvement_consent": True},
+        )
+        self.assertEqual(r.status_code, 200)
+        token = r.json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        # Forgot password should never crash even with default settings
+        r = self.client.post("/api/v1/auth/forgot-password", json={"email": email})
+        self.assertEqual(r.status_code, 200)
+
+        # Check text with offline rules (mock LanguageTool HTTP to avoid external network)
+        with patch("app.engine.httpx.AsyncClient.post", new=AsyncMock(side_effect=RuntimeError("offline"))):
+            r = self.client.post(
+                "/api/v1/check",
+                headers=headers,
+                json={"text": "In order to test, teh report was written by me.", "mode": "fluent"},
+            )
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertIn("issues", body)
+        self.assertIn("stats", body)
+        self.assertGreater(body["stats"]["word_count"], 0)
+        self.assertTrue(any("category" in iss for iss in body["issues"]))
+        self.assertIsNotNone(body["log_id"])
+
+        # Feedback
+        r = self.client.post(
+            "/api/v1/feedback",
+            headers=headers,
+            json={"log_id": body["log_id"], "accepted": True},
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()["accepted"])
+
+        # Revoke consent -> /check should not create log_id
+        r = self.client.patch(
+            "/api/v1/auth/consent",
+            headers=headers,
+            json={"data_improvement_consent": False},
+        )
+        self.assertEqual(r.status_code, 200)
+        with patch("app.engine.httpx.AsyncClient.post", new=AsyncMock(side_effect=RuntimeError("offline"))):
+            r = self.client.post(
+                "/api/v1/check",
+                headers=headers,
+                json={"text": "Simple clean sentence.", "mode": "concise"},
+            )
+        self.assertEqual(r.status_code, 200)
+        self.assertIsNone(r.json()["log_id"])
+
+        # Delete account
+        r = self.client.delete("/api/v1/auth/me", headers=headers)
+        self.assertEqual(r.status_code, 200)
+        r = self.client.post("/api/v1/auth/login", json={"email": email, "password": password})
+        self.assertEqual(r.status_code, 401)
+
+
+if __name__ == "__main__":
+    unittest.main()

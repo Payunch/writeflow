@@ -99,14 +99,165 @@ document.getElementById("auth-form").onsubmit = async (e) => {
   }
 };
 
-document.getElementById("check-btn").onclick = async () => {
-  const text = document.getElementById("input-text").value.trim();
-  const mode = document.getElementById("mode-select").value;
-  if (!text) return;
+let currentIssues = [];
+let autoCheckTimer = null;
+let activeCheckSeq = 0;
 
+const inputEl = document.getElementById("input-text");
+const backdropEl = document.getElementById("highlight-backdrop");
+const modeSelect = document.getElementById("mode-select");
+const autoCheckToggle = document.getElementById("autocheck-toggle");
+const checkStatusEl = document.getElementById("check-status");
+const issuesListEl = document.getElementById("issues-list");
+const issuesCountEl = document.getElementById("issues-count");
+const issuesEmptyEl = document.getElementById("issues-empty");
+const fixAllBtn = document.getElementById("fix-all-btn");
+
+function escapeHtml(str) {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function renderHighlights(text, issues) {
+  if (!backdropEl) return;
+  if (!text) {
+    backdropEl.innerHTML = "";
+    return;
+  }
+  const sorted = [...issues]
+    .filter((i) => Number.isInteger(i.offset) && Number.isInteger(i.length) && i.length > 0)
+    .sort((a, b) => a.offset - b.offset);
+
+  let html = "";
+  let cursor = 0;
+  for (const iss of sorted) {
+    const start = Math.max(cursor, iss.offset);
+    const end = Math.min(text.length, iss.offset + iss.length);
+    if (start >= end) continue;
+    html += escapeHtml(text.slice(cursor, start));
+    const cat = (iss.category || "Correctness").toLowerCase();
+    html += `<mark class="wf-mark wf-mark-${cat}">${escapeHtml(text.slice(start, end))}</mark>`;
+    cursor = end;
+  }
+  html += escapeHtml(text.slice(cursor));
+  if (text.endsWith("\n")) html += " ";
+  backdropEl.innerHTML = html;
+  backdropEl.scrollTop = inputEl.scrollTop;
+}
+
+function renderStats(stats, text) {
+  const words = stats?.word_count ?? (text.trim() ? text.trim().split(/\s+/).length : 0);
+  document.getElementById("stat-words").textContent = `${words} word${words === 1 ? "" : "s"}`;
+  document.getElementById("stat-score").textContent = stats ? `Score: ${stats.score}/100` : "Score: —";
+  document.getElementById("stat-readability").textContent = stats
+    ? `Readability: ${stats.readability_label} (~${stats.reading_time_sec}s read)`
+    : "Readability: —";
+}
+
+function applySingleIssue(issue, replacement) {
+  const text = inputEl.value;
+  const start = issue.offset;
+  const end = start + issue.length;
+  if (start < 0 || end > text.length) return;
+  inputEl.value = text.slice(0, start) + replacement + text.slice(end);
+  sendFeedback(true);
+  runCheck();
+}
+
+function renderIssues(issues) {
+  issuesListEl.innerHTML = "";
+  issuesCountEl.textContent = String(issues.length);
+
+  const fixable = issues.filter((i) => i.replacements && i.replacements.length > 0);
+  fixAllBtn.classList.toggle("hidden", fixable.length === 0);
+  fixAllBtn.textContent = `Fix All (${fixable.length})`;
+
+  if (!issues.length) {
+    issuesEmptyEl.textContent = inputEl.value.trim()
+      ? "Great writing! No spelling, grammar, or clarity issues found."
+      : "No issues detected yet. Type at least a few words to begin.";
+    issuesEmptyEl.classList.remove("hidden");
+    return;
+  }
+  issuesEmptyEl.classList.add("hidden");
+
+  const text = inputEl.value;
+  issues.forEach((iss, idx) => {
+    const li = document.createElement("li");
+    li.className = "p-3 rounded-lg bg-slate-950 border border-slate-800 space-y-2";
+
+    const top = document.createElement("div");
+    top.className = "flex items-center justify-between gap-2";
+
+    const cat = iss.category || "Correctness";
+    const badge = document.createElement("span");
+    badge.className = `wf-badge wf-badge-${cat.toLowerCase()}`;
+    badge.textContent = cat;
+    top.appendChild(badge);
+
+    const dismissBtn = document.createElement("button");
+    dismissBtn.className = "wf-dismiss-btn";
+    dismissBtn.title = "Dismiss suggestion";
+    dismissBtn.textContent = "×";
+    dismissBtn.onclick = () => {
+      currentIssues = currentIssues.filter((_, i) => i !== idx);
+      renderHighlights(inputEl.value, currentIssues);
+      renderIssues(currentIssues);
+    };
+    top.appendChild(dismissBtn);
+    li.appendChild(top);
+
+    const snippet = text.slice(iss.offset, iss.offset + iss.length);
+    if (snippet) {
+      const ctx = document.createElement("div");
+      ctx.className = "text-xs text-slate-400";
+      ctx.innerHTML = `<span style="text-decoration:line-through;color:#fda4af;">${escapeHtml(snippet)}</span>`;
+      li.appendChild(ctx);
+    }
+
+    const msg = document.createElement("p");
+    msg.className = "text-xs text-slate-300";
+    msg.textContent = iss.message;
+    li.appendChild(msg);
+
+    if (iss.replacements && iss.replacements.length) {
+      const actions = document.createElement("div");
+      actions.className = "flex flex-wrap gap-2";
+      iss.replacements.forEach((rep) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "wf-pill-btn";
+        b.textContent = rep === "" ? "Remove" : rep;
+        b.onclick = () => applySingleIssue(iss, rep);
+        actions.appendChild(b);
+      });
+      li.appendChild(actions);
+    }
+
+    issuesListEl.appendChild(li);
+  });
+}
+
+async function runCheck() {
+  const rawText = inputEl.value;
+  if (!rawText.trim()) {
+    currentIssues = [];
+    renderHighlights("", []);
+    renderIssues([]);
+    renderStats(null, "");
+    document.getElementById("output-text").textContent = "";
+    document.getElementById("feedback-actions").classList.add("hidden");
+    checkStatusEl.textContent = "Ready";
+    return;
+  }
+  if (!navigator.onLine) return;
+
+  const seq = ++activeCheckSeq;
   const btn = document.getElementById("check-btn");
   btn.disabled = true;
-  btn.textContent = "Checking...";
+  checkStatusEl.textContent = "Checking...";
   editorError.classList.add("hidden");
 
   try {
@@ -116,8 +267,9 @@ document.getElementById("check-btn").onclick = async () => {
         "Content-Type": "application/json",
         Authorization: `Bearer ${localStorage.getItem("writeflow_token")}`,
       },
-      body: JSON.stringify({ text, mode }),
+      body: JSON.stringify({ text: rawText, mode: modeSelect.value }),
     });
+    if (seq !== activeCheckSeq) return;
     if (res.status === 401) {
       localStorage.removeItem("writeflow_token");
       updateView();
@@ -125,37 +277,80 @@ document.getElementById("check-btn").onclick = async () => {
     }
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Could not check text");
+
     currentLogId = data.log_id;
+    currentIssues = data.issues || [];
+    renderHighlights(inputEl.value, currentIssues);
+    renderIssues(currentIssues);
+    renderStats(data.stats, inputEl.value);
+
     document.getElementById("output-text").textContent = data.corrected || "";
     document.getElementById("feedback-actions").classList.remove("hidden");
-
-    const issuesBox = document.getElementById("issues-box");
-    const issuesList = document.getElementById("issues-list");
-    issuesList.innerHTML = "";
-    if (data.issues && data.issues.length > 0) {
-      issuesBox.classList.remove("hidden");
-      data.issues.forEach((iss) => {
-        const li = document.createElement("li");
-        li.className = "p-2 rounded-lg bg-slate-950 border border-slate-800 text-slate-300";
-        li.textContent = iss.message;
-        if (iss.replacements && iss.replacements.length) {
-          const replacement = document.createElement("strong");
-          replacement.className = "text-emerald-400";
-          replacement.textContent = ` → ${iss.replacements[0]}`;
-          li.appendChild(replacement);
-        }
-        issuesList.appendChild(li);
-      });
-    } else {
-      issuesBox.classList.add("hidden");
-    }
+    checkStatusEl.textContent = currentIssues.length
+      ? `${currentIssues.length} suggestion${currentIssues.length === 1 ? "" : "s"}`
+      : "✓ Looking good";
   } catch (err) {
     editorError.textContent = err.message || "Could not check text";
     editorError.classList.remove("hidden");
+    checkStatusEl.textContent = "Error";
   } finally {
     btn.disabled = false;
-    btn.textContent = "Check & Fix";
   }
+}
+
+document.getElementById("check-btn").onclick = runCheck;
+modeSelect.onchange = () => {
+  if (inputEl.value.trim()) runCheck();
+};
+
+inputEl.addEventListener("scroll", () => {
+  if (backdropEl) backdropEl.scrollTop = inputEl.scrollTop;
+});
+
+inputEl.addEventListener("input", () => {
+  renderHighlights(inputEl.value, []);
+  renderStats(null, inputEl.value);
+  clearTimeout(autoCheckTimer);
+  if (!autoCheckToggle.checked) return;
+  if (!inputEl.value.trim()) {
+    runCheck();
+    return;
+  }
+  checkStatusEl.textContent = "Typing...";
+  autoCheckTimer = setTimeout(runCheck, 900);
+});
+
+document.getElementById("clear-btn").onclick = () => {
+  inputEl.value = "";
+  runCheck();
+  inputEl.focus();
+};
+
+fixAllBtn.onclick = () => {
+  let updated = inputEl.value;
+  let lastStart = Infinity;
+  const sorted = [...currentIssues]
+    .filter((i) => i.replacements && i.replacements.length > 0)
+    .sort((a, b) => b.offset - a.offset);
+  for (const iss of sorted) {
+    const start = iss.offset;
+    const end = start + iss.length;
+    if (start >= 0 && end <= updated.length && end <= lastStart) {
+      updated = updated.slice(0, start) + iss.replacements[0] + updated.slice(end);
+      lastStart = start;
+    }
+  }
+  inputEl.value = updated;
+  sendFeedback(true);
+  runCheck();
+};
+
+document.getElementById("apply-rewrite-btn").onclick = async () => {
+  const corrected = document.getElementById("output-text").textContent;
+  if (!corrected) return;
+  inputEl.value = corrected;
+  await sendFeedback(true);
+  runCheck();
 };
 
 async function sendFeedback(accepted) {
@@ -175,7 +370,7 @@ document.getElementById("accept-btn").onclick = async () => {
   await navigator.clipboard.writeText(corrected);
   await sendFeedback(true);
   document.getElementById("accept-btn").textContent = "Copied!";
-  setTimeout(() => (document.getElementById("accept-btn").textContent = "Accept & Copy"), 1500);
+  setTimeout(() => (document.getElementById("accept-btn").textContent = "Copy"), 1500);
 };
 
 document.getElementById("reject-btn").onclick = async () => {

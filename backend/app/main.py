@@ -16,6 +16,7 @@ from .auth import create_access_token, get_current_user, hash_password, verify_p
 from .config import settings
 from .db import CorrectionLog, PasswordResetToken, User, get_db, init_db
 from .engine import check_with_languagetool, rewrite_with_llm
+from .readability import analyze_readability
 
 logger = logging.getLogger("writeflow")
 app = FastAPI(title=settings.APP_NAME, version="0.2.0")
@@ -249,6 +250,7 @@ async def check_text(
         "original": req.text,
         "corrected": corrected,
         "issues": issues,
+        "stats": analyze_readability(req.text),
         "log_id": log_id,
     }
 

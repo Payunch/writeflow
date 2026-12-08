@@ -14,6 +14,18 @@ except Exception:
     _SPELL = None
 
 
+def _normalize_category(raw: str, rule_id: str = "") -> str:
+    low = (raw or "").lower()
+    rid = (rule_id or "").lower()
+    if "spell" in low or "typo" in low or "morfologik" in rid or rid == "spell_offline":
+        return "Spelling"
+    if "clarity" in low or "passive" in low or "concis" in low or "wordi" in low:
+        return "Clarity"
+    if "style" in low or "tone" in low or "hedge" in low or "confid" in low:
+        return "Style"
+    return "Correctness"
+
+
 async def check_with_languagetool(text: str, lang: str = "en-US") -> List[Dict[str, Any]]:
     """Stage 1: Fast rule-based spelling & grammar check via LanguageTool + offline rules."""
     issues: List[Dict[str, Any]] = []
@@ -25,16 +37,20 @@ async def check_with_languagetool(text: str, lang: str = "en-US") -> List[Dict[s
             )
             if resp.status_code == 200:
                 matches = resp.json().get("matches", [])
-                issues.extend(
-                    {
-                        "offset": m.get("offset", 0),
-                        "length": m.get("length", 0),
-                        "message": m.get("message", ""),
-                        "replacements": [r.get("value", "") for r in m.get("replacements", [])[:3]],
-                        "rule_id": m.get("rule", {}).get("id", ""),
-                    }
-                    for m in matches
-                )
+                for m in matches:
+                    rule = m.get("rule", {})
+                    rule_id = rule.get("id", "")
+                    raw_cat = rule.get("issueType") or rule.get("category", {}).get("name", "")
+                    issues.append(
+                        {
+                            "offset": m.get("offset", 0),
+                            "length": m.get("length", 0),
+                            "message": m.get("message", ""),
+                            "replacements": [r.get("value", "") for r in m.get("replacements", [])[:3]],
+                            "rule_id": rule_id,
+                            "category": _normalize_category(raw_cat, rule_id),
+                        }
+                    )
     except Exception:
         pass
 
@@ -42,14 +58,16 @@ async def check_with_languagetool(text: str, lang: str = "en-US") -> List[Dict[s
         for item in detect_grammar_issues(text) + detect_style_issues(text):
             repl = item.get("replacement") or item.get("replacements") or []
             if isinstance(repl, str):
-                repl = [repl] if repl and not repl.startswith("Remove") else []
+                repl = [""] if repl.startswith("Remove") else [repl]
+            rule_id = item.get("rule_id", item.get("category", "RULE"))
             issues.append(
                 {
                     "offset": item.get("offset", 0),
                     "length": item.get("length", 0),
                     "message": item.get("message", ""),
                     "replacements": repl[:3],
-                    "rule_id": item.get("rule_id", item.get("category", "RULE")),
+                    "rule_id": rule_id,
+                    "category": _normalize_category(item.get("category", ""), rule_id),
                 }
             )
     except Exception:
@@ -70,12 +88,27 @@ async def check_with_languagetool(text: str, lang: str = "en-US") -> List[Dict[s
                                 "message": f"Possible spelling mistake: '{word}'",
                                 "replacements": [corr],
                                 "rule_id": "SPELL_OFFLINE",
+                                "category": "Spelling",
                             }
                         )
     except Exception:
         pass
 
-    return issues
+    # Deduplicate overlapping spans so inline underlines render cleanly
+    deduped: List[Dict[str, Any]] = []
+    seen_spans: list[tuple[int, int]] = []
+    for iss in issues:
+        start = iss.get("offset", 0)
+        end = start + iss.get("length", 0)
+        if end <= start:
+            continue
+        if any(not (end <= s or start >= e) for s, e in seen_spans):
+            continue
+        seen_spans.append((start, end))
+        deduped.append(iss)
+
+    deduped.sort(key=lambda x: x["offset"])
+    return deduped
 
 
 async def rewrite_with_llm(text: str, mode: str = "fluent") -> str:

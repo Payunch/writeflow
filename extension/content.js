@@ -1,21 +1,86 @@
 (() => {
   let timer = null;
   let activeEl = null;
-  let lastText = "";
-  let pill = null;
+  let currentData = null;
+  let host = null;
+  let shadow = null;
+  let badgeBtn = null;
+  let panel = null;
+  let panelOpen = false;
 
-  function ensurePill() {
-    if (pill) return pill;
-    pill = document.createElement("button");
-    pill.type = "button";
-    pill.style.cssText = [
-      "position:fixed", "z-index:2147483647", "display:none",
-      "padding:6px 12px", "border-radius:9999px", "border:none",
-      "background:#10b981", "color:#020617", "font:600 12px system-ui,sans-serif",
-      "box-shadow:0 4px 14px rgba(0,0,0,0.35)", "cursor:pointer"
-    ].join(";");
-    document.documentElement.appendChild(pill);
-    return pill;
+  function ensureUI() {
+    if (host) return;
+    host = document.createElement("div");
+    host.id = "writeflow-ext-root";
+    host.style.cssText = "position:fixed;z-index:2147483647;top:0;left:0;pointer-events:none;";
+    shadow = host.attachShadow({ mode: "open" });
+    shadow.innerHTML = `
+      <style>
+        * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+        .badge {
+          position: fixed; pointer-events: auto; display: none;
+          align-items: center; gap: 5px; padding: 4px 10px;
+          border-radius: 9999px; border: 1px solid rgba(255,255,255,0.12);
+          background: #0f172a; color: #f8fafc; font-size: 12px; font-weight: 700;
+          box-shadow: 0 6px 18px rgba(0,0,0,0.45); cursor: pointer;
+        }
+        .badge .dot {
+          width: 16px; height: 16px; border-radius: 9999px;
+          display: inline-flex; align-items: center; justify-content: center;
+          font-size: 10px; font-weight: 800; color: #020617; background: #10b981;
+        }
+        .badge.has-issues .dot { background: #f43f5e; color: #fff; }
+        .panel {
+          position: fixed; pointer-events: auto; display: none;
+          width: 320px; max-height: 360px; overflow-y: auto;
+          background: #0f172a; color: #f1f5f9; border: 1px solid #334155;
+          border-radius: 14px; padding: 12px;
+          box-shadow: 0 14px 36px rgba(0,0,0,0.55);
+        }
+        .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+        .title { font-size: 12px; font-weight: 700; color: #10b981; }
+        .actions { display: flex; gap: 6px; align-items: center; }
+        .btn-fixall {
+          background: #10b981; color: #020617; border: 0; border-radius: 6px;
+          padding: 4px 8px; font-size: 11px; font-weight: 700; cursor: pointer;
+        }
+        .btn-close {
+          background: transparent; color: #94a3b8; border: 0; font-size: 15px; cursor: pointer;
+        }
+        .card {
+          background: #020617; border: 1px solid #1e293b; border-radius: 10px;
+          padding: 8px 10px; margin-bottom: 8px;
+        }
+        .cat {
+          display: inline-block; font-size: 10px; font-weight: 700;
+          padding: 1px 6px; border-radius: 9999px; margin-bottom: 4px;
+          background: rgba(244,63,94,0.2); color: #fda4af;
+        }
+        .cat.Clarity { background: rgba(56,189,248,0.2); color: #7dd3fc; }
+        .cat.Style { background: rgba(245,158,11,0.2); color: #fcd34d; }
+        .msg { font-size: 11.5px; color: #cbd5e1; margin: 4px 0 6px; line-height: 1.4; }
+        .rep-btn {
+          background: rgba(16,185,129,0.18); color: #6ee7b7;
+          border: 1px solid rgba(16,185,129,0.45); border-radius: 6px;
+          padding: 3px 8px; font-size: 11px; font-weight: 600; cursor: pointer;
+          margin-right: 4px; margin-bottom: 2px;
+        }
+        .rep-btn:hover { background: rgba(16,185,129,0.3); }
+        .empty { font-size: 12px; color: #94a3b8; padding: 6px 0; }
+      </style>
+      <button class="badge" type="button"><span class="dot">W</span><span class="lbl">✓</span></button>
+      <div class="panel"></div>
+    `;
+    document.documentElement.appendChild(host);
+    badgeBtn = shadow.querySelector(".badge");
+    panel = shadow.querySelector(".panel");
+
+    badgeBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      panelOpen = !panelOpen;
+      renderPanel();
+    });
   }
 
   function getElText(el) {
@@ -41,38 +106,179 @@
     return false;
   }
 
+  function positionUI() {
+    if (!activeEl || !badgeBtn) return;
+    const rect = activeEl.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) {
+      badgeBtn.style.display = "none";
+      panel.style.display = "none";
+      return;
+    }
+    const top = Math.min(window.innerHeight - 36, Math.max(8, rect.bottom - 30));
+    const left = Math.min(window.innerWidth - 78, Math.max(8, rect.right - 72));
+    badgeBtn.style.top = `${top}px`;
+    badgeBtn.style.left = `${left}px`;
+    badgeBtn.style.display = "inline-flex";
+
+    if (panelOpen) {
+      const pTop = rect.top > 260 ? Math.max(8, rect.top - 260) : Math.min(window.innerHeight - 280, rect.bottom + 8);
+      const pLeft = Math.min(window.innerWidth - 332, Math.max(8, rect.right - 320));
+      panel.style.top = `${pTop}px`;
+      panel.style.left = `${pLeft}px`;
+      panel.style.display = "block";
+    } else {
+      panel.style.display = "none";
+    }
+  }
+
+  function applyIssue(issue, rep) {
+    if (!activeEl) return;
+    const text = getElText(activeEl);
+    const start = issue.offset;
+    const end = start + issue.length;
+    if (start < 0 || end > text.length) return;
+    setElText(activeEl, text.slice(0, start) + rep + text.slice(end));
+    if (currentData?.log_id) {
+      chrome.runtime.sendMessage({ type: "FEEDBACK", log_id: currentData.log_id, accepted: true });
+    }
+    panelOpen = false;
+    scheduleCheck(activeEl);
+  }
+
+  function applyAll() {
+    if (!activeEl || !currentData) return;
+    const issues = currentData.issues || [];
+    let updated = getElText(activeEl);
+    let lastStart = Infinity;
+    const sorted = [...issues]
+      .filter((i) => i.replacements && i.replacements.length)
+      .sort((a, b) => b.offset - a.offset);
+    if (sorted.length) {
+      for (const iss of sorted) {
+        const s = iss.offset;
+        const e = s + iss.length;
+        if (s >= 0 && e <= updated.length && e <= lastStart) {
+          updated = updated.slice(0, s) + iss.replacements[0] + updated.slice(e);
+          lastStart = s;
+        }
+      }
+    } else if (currentData.corrected) {
+      updated = currentData.corrected;
+    }
+    setElText(activeEl, updated);
+    if (currentData.log_id) {
+      chrome.runtime.sendMessage({ type: "FEEDBACK", log_id: currentData.log_id, accepted: true });
+    }
+    panelOpen = false;
+    scheduleCheck(activeEl);
+  }
+
+  function renderPanel() {
+    if (!panel || !currentData) return;
+    const issues = currentData.issues || [];
+    const fixableCount = issues.filter((i) => i.replacements && i.replacements.length).length;
+
+    panel.innerHTML = "";
+    const head = document.createElement("div");
+    head.className = "head";
+    const title = document.createElement("span");
+    title.className = "title";
+    title.textContent = issues.length ? `WriteFlow • ${issues.length} suggestion${issues.length === 1 ? "" : "s"}` : "WriteFlow • Looking good";
+    head.appendChild(title);
+
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    if (fixableCount > 0 || (currentData.corrected && currentData.corrected.trim() !== getElText(activeEl).trim())) {
+      const fixAll = document.createElement("button");
+      fixAll.className = "btn-fixall";
+      fixAll.type = "button";
+      fixAll.textContent = fixableCount > 0 ? `Fix All (${fixableCount})` : "Apply Rewrite";
+      fixAll.onclick = applyAll;
+      actions.appendChild(fixAll);
+    }
+    const closeBtn = document.createElement("button");
+    closeBtn.className = "btn-close";
+    closeBtn.type = "button";
+    closeBtn.textContent = "×";
+    closeBtn.onclick = () => {
+      panelOpen = false;
+      positionUI();
+    };
+    actions.appendChild(closeBtn);
+    head.appendChild(actions);
+    panel.appendChild(head);
+
+    if (!issues.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "No grammar or spelling issues detected.";
+      panel.appendChild(empty);
+    } else {
+      issues.forEach((iss) => {
+        const card = document.createElement("div");
+        card.className = "card";
+        const cat = document.createElement("span");
+        cat.className = `cat ${iss.category || "Correctness"}`;
+        cat.textContent = iss.category || "Correctness";
+        card.appendChild(cat);
+
+        const msg = document.createElement("div");
+        msg.className = "msg";
+        msg.textContent = iss.message;
+        card.appendChild(msg);
+
+        (iss.replacements || []).forEach((rep) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "rep-btn";
+          b.textContent = rep === "" ? "Remove" : rep;
+          b.onclick = () => applyIssue(iss, rep);
+          card.appendChild(b);
+        });
+        panel.appendChild(card);
+      });
+    }
+    positionUI();
+  }
+
+  function scheduleCheck(el) {
+    clearTimeout(timer);
+    const text = getElText(el).trim();
+    if (text.length < 6) {
+      if (badgeBtn) badgeBtn.style.display = "none";
+      if (panel) panel.style.display = "none";
+      return;
+    }
+    timer = setTimeout(() => {
+      chrome.runtime.sendMessage({ type: "CHECK_TEXT", text, mode: "fluent" }, (resp) => {
+        if (!resp || resp.error || !resp.data) return;
+        ensureUI();
+        currentData = resp.data;
+        const count = (currentData.issues || []).length;
+        badgeBtn.classList.toggle("has-issues", count > 0);
+        shadow.querySelector(".dot").textContent = count > 0 ? String(count) : "✓";
+        shadow.querySelector(".lbl").textContent = count > 0 ? "Fix" : "OK";
+        positionUI();
+        if (panelOpen) renderPanel();
+      });
+    }, 650);
+  }
+
   document.addEventListener("input", (e) => {
     const el = e.target;
     if (!isEditable(el)) return;
     activeEl = el;
-    const text = getElText(el).trim();
-    if (text.length < 6 || text === lastText) {
-      if (pill) pill.style.display = "none";
-      return;
-    }
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      chrome.runtime.sendMessage({ type: "CHECK_TEXT", text, mode: "fluent" }, (resp) => {
-        if (!resp || resp.error || !resp.data) return;
-        const { corrected, log_id } = resp.data;
-        if (!corrected || corrected.trim() === text) {
-          if (pill) pill.style.display = "none";
-          return;
-        }
-        const btn = ensurePill();
-        const rect = el.getBoundingClientRect();
-        btn.style.top = `${Math.max(8, rect.bottom - 34)}px`;
-        btn.style.left = `${Math.min(window.innerWidth - 150, Math.max(8, rect.right - 135))}px`;
-        btn.textContent = "✨ Fix with WriteFlow";
-        btn.style.display = "block";
-        btn.onclick = () => {
-          lastText = corrected.trim();
-          setElText(el, corrected);
-          btn.style.display = "none";
-          chrome.runtime.sendMessage({ type: "FEEDBACK", log_id, accepted: true });
-        };
-      });
-    }, 600);
+    scheduleCheck(el);
   }, true);
-})();
 
+  document.addEventListener("focusin", (e) => {
+    if (isEditable(e.target)) {
+      activeEl = e.target;
+      panelOpen = false;
+      if (getElText(activeEl).trim().length >= 6) scheduleCheck(activeEl);
+    }
+  }, true);
+
+  window.addEventListener("scroll", positionUI, true);
+  window.addEventListener("resize", positionUI);
+})();

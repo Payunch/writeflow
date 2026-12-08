@@ -124,3 +124,98 @@ select { background-color: #0f172a; }
   .md\:grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+
+/* Grammarly-style live editor overlay & suggestion cards */
+.wf-editor-wrap {
+  position: relative;
+  min-height: 290px;
+  background-color: #020617;
+  border: 1px solid #1e293b;
+  border-radius: 0.75rem;
+  overflow: hidden;
+}
+.wf-editor-wrap:focus-within { border-color: #10b981; }
+.wf-backdrop,
+.wf-textarea {
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  letter-spacing: normal;
+  padding: 0.875rem;
+  margin: 0;
+  width: 100%;
+  height: 290px;
+  border: 0;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  overflow-y: auto;
+}
+.wf-backdrop {
+  position: absolute;
+  inset: 0;
+  color: transparent;
+  pointer-events: none;
+  z-index: 1;
+}
+.wf-textarea {
+  position: relative;
+  z-index: 2;
+  background: transparent;
+  color: #f1f5f9;
+  caret-color: #10b981;
+  outline: none;
+  resize: vertical;
+}
+.wf-mark {
+  color: transparent;
+  border-radius: 2px;
+  padding-bottom: 1px;
+}
+.wf-mark-correctness,
+.wf-mark-spelling {
+  background: rgba(244, 63, 94, 0.16);
+  border-bottom: 2px wavy #f43f5e;
+}
+.wf-mark-clarity {
+  background: rgba(56, 189, 248, 0.16);
+  border-bottom: 2px wavy #38bdf8;
+}
+.wf-mark-style {
+  background: rgba(245, 158, 11, 0.16);
+  border-bottom: 2px wavy #f59e0b;
+}
+.wf-badge {
+  display: inline-block;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  padding: 0.125rem 0.5rem;
+  border-radius: 9999px;
+}
+.wf-badge-spelling,
+.wf-badge-correctness { background: rgba(244, 63, 94, 0.18); color: #fda4af; }
+.wf-badge-clarity { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+.wf-badge-style { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+.wf-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wf-pill-btn:hover { background: rgba(16, 185, 129, 0.28); }
+.wf-dismiss-btn {
+  background: transparent;
+  border: 0;
+  color: #64748b;
+  cursor: pointer;
+  font-size: 0.875rem;
+  line-height: 1;
+  padding: 0.125rem 0.375rem;
+}
+.wf-dismiss-btn:hover { color: #e2e8f0; }

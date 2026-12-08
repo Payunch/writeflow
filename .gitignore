@@ -2,6 +2,9 @@
 __pycache__/
 *.pyc
 *.db
+*.db-shm
+*.db-wal
+*.db-journal
 .env
 node_modules/
 desktop/linux/src-tauri/target/
