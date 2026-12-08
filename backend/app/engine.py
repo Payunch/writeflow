@@ -127,17 +127,20 @@ async def rewrite_with_llm(text: str, mode: str = "fluent") -> str:
     except Exception:
         pass
 
-    # Fallback: apply deterministic grammar/style rule replacements when no LLM is available
+    # Fallback: apply deterministic grammar/style/spelling replacements when no LLM is available
     updated = text
     try:
-        rule_issues = detect_grammar_issues(text) + detect_style_issues(text)
-        for item in sorted(rule_issues, key=lambda x: x.get("offset", 0), reverse=True):
-            repl = item.get("replacement")
-            if isinstance(repl, str) and repl and not repl.startswith("Remove"):
+        all_issues = await check_with_languagetool(text)
+        last_start = float("inf")
+        for item in sorted(all_issues, key=lambda x: x.get("offset", 0), reverse=True):
+            repls = item.get("replacements") or []
+            if repls:
+                repl = repls[0]
                 start = item.get("offset", 0)
                 end = start + item.get("length", 0)
-                if 0 <= start <= end <= len(updated):
+                if 0 <= start <= end <= len(updated) and end <= last_start:
                     updated = updated[:start] + repl + updated[end:]
+                    last_start = start
     except Exception:
         pass
     return updated

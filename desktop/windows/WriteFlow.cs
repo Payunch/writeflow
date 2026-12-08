@@ -50,7 +50,7 @@ namespace WriteFlowWindows
 
     public class TrayAppContext : ApplicationContext
     {
-        private const string ApiBase = "https://writeflow.141.148.222.24.sslip.io/api/v1";
+        private const string ApiBase = "http://127.0.0.1:8001/api/v1";
         private const int HOTKEY_ID = 9001;
         private const uint MOD_CONTROL = 0x0002;
         private const uint MOD_SHIFT = 0x0004;
@@ -176,9 +176,9 @@ namespace WriteFlowWindows
                     : selectedText;
 
                 int issueCount = 0;
-                if (result.ContainsKey("issues") && result["issues"] is object[])
+                if (result.ContainsKey("issues") && result["issues"] is System.Collections.ICollection)
                 {
-                    issueCount = ((object[])result["issues"]).Length;
+                    issueCount = ((System.Collections.ICollection)result["issues"]).Count;
                 }
 
                 ShowResultPopup(selectedText, corrected, issueCount, targetWindow, previousClipboard);

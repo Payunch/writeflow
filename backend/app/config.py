@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     JWT_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
 
     # 2-stage grammar/LLM backends (Oracle Cloud Always Free)
-    LANGUAGETOOL_URL: str = "http://127.0.0.1:8010/v2/check"
+    LANGUAGETOOL_URL: str = "https://api.languagetool.org/v2/check"
     OLLAMA_URL: str = "http://127.0.0.1:11434/api/generate"
     OLLAMA_MODEL: str = "qwen2.5:3b"
     LLM_API_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
