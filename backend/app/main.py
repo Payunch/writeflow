@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from .auth import create_access_token, get_current_user, hash_password, verify_password
 from .config import settings
-from .db import CorrectionLog, PasswordResetToken, User, get_db, init_db
+from .db import CorrectionLog, PasswordResetToken, PersonalDictionaryWord, User, get_db, init_db
 from .engine import check_with_languagetool, rewrite_with_llm
 from .readability import analyze_readability
 
@@ -253,6 +253,15 @@ async def check_text(
     db: Session = Depends(get_db),
 ):
     issues = await check_with_languagetool(req.text, lang=req.lang)
+    custom_words = {
+        w.word.lower()
+        for w in db.query(PersonalDictionaryWord).filter(PersonalDictionaryWord.user_id == user.id).all()
+    }
+    if custom_words:
+        issues = [
+            i for i in issues
+            if req.text[i.get("offset", 0):i.get("offset", 0) + i.get("length", 0)].lower() not in custom_words
+        ]
     quick_fixed = _apply_deterministic_fixes(req.text, issues)
     corrected = (
         quick_fixed
@@ -373,4 +382,66 @@ def get_learned_rules(db: Session = Depends(get_db)):
             rules.append({"original": src, "replacement": dst, "category": "Learned"})
 
     return {"version": 1, "count": len(rules), "rules": rules}
+
+
+class DictionaryWordRequest(BaseModel):
+    word: str = Field(min_length=1, max_length=128)
+
+
+@app.get(f"{settings.API_PREFIX}/dictionary")
+def list_dictionary(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    words = (
+        db.query(PersonalDictionaryWord)
+        .filter(PersonalDictionaryWord.user_id == user.id)
+        .order_by(PersonalDictionaryWord.word.asc())
+        .all()
+    )
+    return {"words": [w.word for w in words]}
+
+
+@app.post(f"{settings.API_PREFIX}/dictionary")
+def add_dictionary_word(
+    req: DictionaryWordRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    clean = req.word.strip().lower()
+    existing = (
+        db.query(PersonalDictionaryWord)
+        .filter(PersonalDictionaryWord.user_id == user.id, PersonalDictionaryWord.word == clean)
+        .first()
+    )
+    if not existing:
+        db.add(PersonalDictionaryWord(user_id=user.id, word=clean))
+        db.commit()
+    return {"status": "added", "word": clean}
+
+
+@app.delete(f"{settings.API_PREFIX}/dictionary/{{word}}")
+def remove_dictionary_word(
+    word: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    clean = word.strip().lower()
+    db.query(PersonalDictionaryWord).filter(
+        PersonalDictionaryWord.user_id == user.id,
+        PersonalDictionaryWord.word == clean,
+    ).delete()
+    db.commit()
+    return {"status": "deleted", "word": clean}
+
+
+@app.get(f"{settings.API_PREFIX}/stats")
+def get_writing_stats(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    logs = db.query(CorrectionLog).filter(CorrectionLog.user_id == user.id).all()
+    total_checks = len(logs)
+    accepted_fixes = sum(1 for l in logs if l.accepted)
+    total_words = sum(len((l.original_text or "").split()) for l in logs)
+    return {
+        "total_checks": total_checks,
+        "accepted_fixes": accepted_fixes,
+        "total_words_checked": total_words,
+        "consent_enabled": user.data_improvement_consent,
+    }
 
