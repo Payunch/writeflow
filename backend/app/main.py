@@ -445,3 +445,38 @@ def get_writing_stats(user: User = Depends(get_current_user), db: Session = Depe
         "consent_enabled": user.data_improvement_consent,
     }
 
+
+class LearnRequest(BaseModel):
+    original: str = Field(min_length=1, max_length=settings.MAX_TEXT_LENGTH)
+    corrected: str = Field(min_length=1, max_length=settings.MAX_TEXT_LENGTH)
+    mode: str = Field(default="fluent", pattern="^(fluent|professional|concise)$")
+
+
+@app.post(f"{settings.API_PREFIX}/learn")
+def learn_fix(
+    req: LearnRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not user.data_improvement_consent:
+        return {"status": "skipped", "reason": "consent_disabled"}
+    log = CorrectionLog(
+        user_id=user.id,
+        original_text=req.original,
+        corrected_text=req.corrected,
+        mode=req.mode,
+        accepted=True,
+    )
+    db.add(log)
+    db.commit()
+    return {"status": "saved", "log_id": log.id}
+
+
+@app.post(f"{settings.API_PREFIX}/try-check")
+async def try_check_public(req: TextRequest, request: Request):
+    """Public rate-limited check (5 req / 60s per IP) for Try-Now web onboarding."""
+    _enforce_rate_limit(request, "try_check", limit=5, window_sec=60)
+    issues = await check_with_languagetool(req.text, lang=req.lang)
+    corrected = _apply_deterministic_fixes(req.text, issues)
+    return {"original": req.text, "corrected": corrected, "issues": issues}
+
