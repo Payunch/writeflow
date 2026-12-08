@@ -219,7 +219,7 @@ namespace WriteFlowWindows
             }
 
             // 5e. Missing comma before coordinating 'but' / 'so' between clauses
-            foreach (Match m in Regex.Matches(text, @"(?<=\b[a-zA-Z]{2,}\s+)([a-zA-Z]{2,})\s+(but|so)\b(?=\s+[a-zA-Z])"))
+            foreach (Match m in Regex.Matches(text, @"(?<=\b[a-zA-Z]+\s+)([a-zA-Z]+)\s+(but|so)\b(?=\s+[a-zA-Z])"))
             {
                 string w1 = m.Groups[1].Value;
                 string conj = m.Groups[2].Value;
