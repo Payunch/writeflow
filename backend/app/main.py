@@ -331,6 +331,13 @@ _BASE_LEARNED_RULES = [
 ]
 
 
+_STOPWORDS = {
+    "the", "a", "an", "is", "are", "was", "were", "be", "been", "to", "of",
+    "in", "on", "at", "for", "with", "and", "or", "but", "it", "this", "that",
+    "we", "you", "they", "he", "she", "i", "my", "our", "your", "their", "so",
+}
+
+
 @app.get(f"{settings.API_PREFIX}/rules")
 def get_learned_rules(db: Session = Depends(get_db)):
     """Return curated + community-mined phrase rules for <5ms offline clients."""
@@ -352,8 +359,11 @@ def get_learned_rules(db: Session = Depends(get_db)):
             if tag == "replace" and 1 <= (i2 - i1) <= 3 and 1 <= (j2 - j1) <= 3:
                 src = " ".join(o_words[i1:i2]).strip(".,!?")
                 dst = " ".join(c_words[j1:j2]).strip(".,!?")
-                if src and dst and src.lower() != dst.lower() and len(src) >= 3:
-                    pair_counts[(src.lower(), dst)] += 1
+                if not src or not dst or src.lower() == dst.lower():
+                    continue
+                if len(src.split()) == 1 and (src.lower() in _STOPWORDS or len(src) < 4 or len(dst.split()) > 1):
+                    continue
+                pair_counts[(src.lower(), dst)] += 1
 
     rules = list(_BASE_LEARNED_RULES)
     seen = {r["original"].lower() for r in rules}
