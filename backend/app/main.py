@@ -66,6 +66,8 @@ class LoginRequest(BaseModel):
 class TextRequest(BaseModel):
     text: str = Field(min_length=1, max_length=settings.MAX_TEXT_LENGTH)
     mode: str = Field(default="fluent", pattern="^(fluent|professional|concise)$")
+    lang: str = Field(default="en-US", pattern="^(en-US|en-GB)$")
+    fast: bool = False
 
 
 class FeedbackRequest(BaseModel):
@@ -223,14 +225,32 @@ def delete_my_account(user: User = Depends(get_current_user), db: Session = Depe
     return {"status": "deleted", "message": "Account and all associated data permanently deleted."}
 
 
+def _apply_deterministic_fixes(text: str, issues: list[dict]) -> str:
+    updated = text
+    last_start = float("inf")
+    for item in sorted(issues, key=lambda x: x.get("offset", 0), reverse=True):
+        repls = item.get("replacements") or []
+        if repls:
+            start = item.get("offset", 0)
+            end = start + item.get("length", 0)
+            if 0 <= start <= end <= len(updated) and end <= last_start:
+                updated = updated[:start] + repls[0] + updated[end:]
+                last_start = start
+    return updated
+
+
 @app.post(f"{settings.API_PREFIX}/check")
 async def check_text(
     req: TextRequest,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    issues = await check_with_languagetool(req.text)
-    corrected = await rewrite_with_llm(req.text, mode=req.mode)
+    issues = await check_with_languagetool(req.text, lang=req.lang)
+    corrected = (
+        _apply_deterministic_fixes(req.text, issues)
+        if req.fast
+        else await rewrite_with_llm(req.text, mode=req.mode, lang=req.lang)
+    )
 
     log_id: Optional[int] = None
     if user.data_improvement_consent:

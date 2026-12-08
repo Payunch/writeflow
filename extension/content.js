@@ -188,11 +188,35 @@
 
     const actions = document.createElement("div");
     actions.className = "actions";
+    const aiBtn = document.createElement("button");
+    aiBtn.className = "btn-fixall";
+    aiBtn.style.background = "#38bdf8";
+    aiBtn.type = "button";
+    aiBtn.textContent = "✨ AI Rewrite";
+    aiBtn.onclick = () => {
+      if (!activeEl) return;
+      aiBtn.disabled = true;
+      aiBtn.textContent = "Rewriting...";
+      const text = getElText(activeEl).trim();
+      chrome.runtime.sendMessage({ type: "CHECK_TEXT", text, fast: false }, (resp) => {
+        aiBtn.disabled = false;
+        aiBtn.textContent = "✨ AI Rewrite";
+        if (resp && resp.data && resp.data.corrected) {
+          setElText(activeEl, resp.data.corrected);
+          if (resp.data.log_id) {
+            chrome.runtime.sendMessage({ type: "FEEDBACK", log_id: resp.data.log_id, accepted: true });
+          }
+          panelOpen = false;
+          scheduleCheck(activeEl);
+        }
+      });
+    };
+    actions.appendChild(aiBtn);
     if (fixableCount > 0 || (currentData.corrected && currentData.corrected.trim() !== getElText(activeEl).trim())) {
       const fixAll = document.createElement("button");
       fixAll.className = "btn-fixall";
       fixAll.type = "button";
-      fixAll.textContent = fixableCount > 0 ? `Fix All (${fixableCount})` : "Apply Rewrite";
+      fixAll.textContent = fixableCount > 0 ? `Fix All (${fixableCount})` : "Apply Fix";
       fixAll.onclick = applyAll;
       actions.appendChild(fixAll);
     }
@@ -250,7 +274,7 @@
       return;
     }
     timer = setTimeout(() => {
-      chrome.runtime.sendMessage({ type: "CHECK_TEXT", text, mode: "fluent" }, (resp) => {
+      chrome.runtime.sendMessage({ type: "CHECK_TEXT", text, mode: "fluent", fast: true }, (resp) => {
         if (!resp || resp.error || !resp.data) return;
         ensureUI();
         currentData = resp.data;

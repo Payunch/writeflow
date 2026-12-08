@@ -164,6 +164,25 @@ def detect_grammar_issues(text: str) -> List[Dict[str, Any]]:
     """Detect high-frequency grammatical errors, missing copulas, and colloquialisms."""
     issues = []
 
+    # 0. Missing auxiliary / wrong tense: "(still) not worked" -> "still not working" / "still hasn't worked"
+    for m in re.finditer(r"(?<![a-zA-Z])(?<!has\s)(?<!have\s)(?<!had\s)(?<!did\s)(?<!is\s)(?<!was\s)\b(still\s+not\s+worked)\b([,;]?)", text, re.IGNORECASE):
+        orig = m.group(1)
+        punct = m.group(2)
+        cap = orig[0].isupper()
+        rep_working = ("Still not working" if cap else "still not working") + ("." if punct == "," else punct)
+        rep_hasnt = ("Still hasn't worked" if cap else "still hasn't worked") + punct
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "STILL_NOT_WORKED",
+            "message": f"Missing auxiliary or wrong verb form: use '{rep_working}'.",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": m.group(0),
+            "replacements": [rep_working, rep_hasnt],
+            "severity": "critical"
+        })
+
     # 1. Colloquial OK: oKey, okey, o.k., oK -> Okay / OK, and "Ok lets" -> "Okay, let's"
     # If followed by 'me', 'him', 'her', 'them', 'us', it is a causative/permissive verb ('let me'), NEVER 'let's me'!
     for m in re.finditer(r"\b(oKey|okey|oK|o\.k\.|[oO]k)\s+let\s+(me|him|her|them|us)\b", text, re.IGNORECASE):

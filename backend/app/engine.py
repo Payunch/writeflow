@@ -1,3 +1,4 @@
+import difflib
 import json
 import re
 from typing import Any, Dict, List
@@ -7,11 +8,72 @@ import httpx
 from .config import settings
 from .rules import detect_grammar_issues, detect_style_issues
 
+QWERTY_ADJACENT = {
+    "q": {"w", "a", "s"}, "w": {"q", "e", "a", "s", "d"}, "e": {"w", "r", "s", "d", "f"},
+    "r": {"e", "t", "d", "f", "g"}, "t": {"r", "y", "f", "g", "h"}, "y": {"t", "u", "g", "h", "j"},
+    "u": {"y", "i", "h", "j", "k"}, "i": {"u", "o", "j", "k", "l"}, "o": {"i", "p", "k", "l"},
+    "p": {"o", "l"}, "a": {"q", "w", "s", "z"}, "s": {"a", "w", "e", "d", "x", "z"},
+    "d": {"s", "e", "r", "f", "c", "x"}, "f": {"d", "r", "t", "g", "v", "c"},
+    "g": {"f", "t", "y", "h", "b", "v"}, "h": {"g", "y", "u", "j", "n", "b"},
+    "j": {"h", "u", "i", "k", "m", "n"}, "k": {"j", "i", "o", "l", "m"}, "l": {"k", "o", "p"},
+    "z": {"a", "s", "x"}, "x": {"z", "s", "d", "c"}, "c": {"x", "d", "f", "v"},
+    "v": {"c", "f", "g", "b"}, "b": {"v", "g", "h", "n"}, "n": {"b", "h", "j", "m"},
+    "m": {"n", "j", "k"},
+}
+
+ARCHAIC_OR_NONSENSICAL_WORDS = {
+    "serfs", "nerfs", "pelfs", "wight", "fain", "quoth", "thou", "thee", "ye",
+    "serf", "nerf", "pelf", "art", "dost", "hath", "tanta", "mrnas", "gravelly", "mensa",
+    "sayer", "tees", "levo", "gaited", "seraphs", "seraph", "pipi", "hep", "goatees", "snowshoed", "wads", "reaming",
+}
+
+TECH_WHITELIST = {
+    "ollama", "onnx", "sqlite", "sqlite3", "fastapi", "uvicorn", "pydantic", "pytest",
+    "jsonl", "asyncio", "api", "apis", "nlp", "ocr", "gui", "cli", "regex", "posix",
+    "linux", "jwt", "cors", "websocket", "ws", "grammarly", "chatgpt", "gemini", "claude",
+    "github", "gitlab", "vscode", "docker", "kubernetes", "k8s", "ubuntu", "debian",
+    "python", "rust", "golang", "typescript", "javascript", "google", "firefox", "chrome",
+    "writeflow", "repo", "repos", "sslip", "nginx", "pm2", "apk", "exe",
+}
+
 try:
     from spellchecker import SpellChecker
     _SPELL = SpellChecker()
+    _SPELL.word_frequency.load_words(list(TECH_WHITELIST))
 except Exception:
     _SPELL = None
+
+
+def _rerank_spelling_candidates(orig: str, cands: List[str]) -> List[str]:
+    orig_low = orig.lower()
+
+    def score_candidate(cand: str) -> float:
+        c_low = cand.lower()
+        if c_low == orig_low:
+            return -2.0
+        base = difflib.SequenceMatcher(None, orig_low, c_low).ratio()
+        if cand.isupper() and len(cand) > 1 and not orig.isupper():
+            base -= 0.6
+        if c_low in ARCHAIC_OR_NONSENSICAL_WORDS:
+            base -= 0.5
+        if len(orig_low) >= 3 and len(c_low) >= 3 and orig_low[:3] == c_low[:3]:
+            base += 0.25
+        elif len(orig_low) >= 2 and len(c_low) >= 2 and orig_low[:2] == c_low[:2]:
+            base += 0.12
+        s1, s2 = set(orig_low), set(c_low)
+        base += (len(s1 & s2) / max(len(s1 | s2), 1)) * 0.25
+        if len(orig_low) == len(c_low):
+            diffs = [(a, b) for a, b in zip(orig_low, c_low) if a != b]
+            if len(diffs) == 1:
+                a, b = diffs[0]
+                if a in QWERTY_ADJACENT and b in QWERTY_ADJACENT[a]:
+                    base += 0.45
+        return base
+
+    filtered = [c for c in cands if c != orig and c.lower() not in ARCHAIC_OR_NONSENSICAL_WORDS]
+    if orig and orig[0].isupper():
+        filtered = [c.capitalize() if not c.isupper() else c for c in filtered]
+    return sorted(filtered, key=score_candidate, reverse=True)
 
 
 def _normalize_category(raw: str, rule_id: str = "") -> str:
@@ -78,15 +140,22 @@ async def check_with_languagetool(text: str, lang: str = "en-US") -> List[Dict[s
             for match in re.finditer(r"\b[a-zA-Z]{2,}\b", text):
                 word = match.group(0)
                 low = word.lower()
+                if low in TECH_WHITELIST or word.isupper():
+                    continue
                 if low not in _SPELL:
-                    corr = _SPELL.correction(low)
-                    if corr and corr != low:
+                    cands = list(_SPELL.candidates(low) or [])
+                    ranked = _rerank_spelling_candidates(word, cands)
+                    if not ranked:
+                        corr = _SPELL.correction(low)
+                        if corr and corr != low:
+                            ranked = [word[0].upper() + corr[1:] if word[0].isupper() else corr]
+                    if ranked:
                         issues.append(
                             {
                                 "offset": match.start(),
                                 "length": len(word),
                                 "message": f"Possible spelling mistake: '{word}'",
-                                "replacements": [corr],
+                                "replacements": ranked[:3],
                                 "rule_id": "SPELL_OFFLINE",
                                 "category": "Spelling",
                             }
@@ -111,30 +180,31 @@ async def check_with_languagetool(text: str, lang: str = "en-US") -> List[Dict[s
     return deduped
 
 
-async def rewrite_with_llm(text: str, mode: str = "fluent") -> str:
-    """Stage 2: Context-aware typo, split-word, and grammar rewrite via local LLM (Ollama)."""
+async def rewrite_with_llm(text: str, mode: str = "fluent", lang: str = "en-US") -> str:
+    """Stage 2: Context-aware grammar, tense, punctuation, and style rewrite."""
+    dialect = "British English (e.g. analyse, colour)" if lang == "en-GB" else "American English (e.g. analyze, color)"
     mode_instructions = {
-        "fluent": "Fix all typos, split/merged words, missing words, and grammar while keeping the author's natural voice.",
-        "professional": "Rewrite into clear, polished, professional business English.",
-        "concise": "Rewrite to be direct, clear, and concise without filler words.",
+        "fluent": f"Fix all spelling, grammar, tense, missing words, capitalization, and comma-splice errors in {dialect} so the writing is natural and accurate.",
+        "professional": f"Rewrite into clear, polished, professional business {dialect} with zero grammar or punctuation errors.",
+        "concise": f"Rewrite into direct, clear, concise {dialect} with zero grammar errors and no filler words.",
     }
     instruction = mode_instructions.get(mode, mode_instructions["fluent"])
     prompt = (
-        f"You are a precise writing assistant. {instruction}\n"
+        f"You are an expert Grammarly-level editor. {instruction}\n"
         "Return ONLY the corrected text, with no quotes, no preamble, and no explanation.\n\n"
         f"Text:\n{text}"
     )
     try:
         if settings.LLM_API_KEY:
-            async with httpx.AsyncClient(timeout=15.0) as client:
+            async with httpx.AsyncClient(timeout=25.0) as client:
                 resp = await client.post(
                     settings.LLM_API_URL,
                     headers={"Authorization": f"Bearer {settings.LLM_API_KEY}"},
                     json={
                         "model": settings.LLM_MODEL,
                         "messages": [{"role": "user", "content": prompt}],
-                        "temperature": 0.15,
-                        "max_tokens": 512,
+                        "temperature": 0.1,
+                        "max_tokens": 768,
                     },
                 )
                 if resp.status_code == 200:
@@ -143,14 +213,14 @@ async def rewrite_with_llm(text: str, mode: str = "fluent") -> str:
                         out = choices[0].get("message", {}).get("content", "").strip()
                         if out:
                             return re.sub(r'^["\']|["\']$', "", out)
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.post(
                 settings.OLLAMA_URL,
                 json={
                     "model": settings.OLLAMA_MODEL,
                     "prompt": prompt,
                     "stream": False,
-                    "options": {"temperature": 0.15, "num_predict": 512},
+                    "options": {"temperature": 0.1, "num_predict": 768},
                 },
             )
             if resp.status_code == 200:
@@ -163,7 +233,7 @@ async def rewrite_with_llm(text: str, mode: str = "fluent") -> str:
     # Fallback: apply deterministic grammar/style/spelling replacements when no LLM is available
     updated = text
     try:
-        all_issues = await check_with_languagetool(text)
+        all_issues = await check_with_languagetool(text, lang=lang)
         last_start = float("inf")
         for item in sorted(all_issues, key=lambda x: x.get("offset", 0), reverse=True):
             repls = item.get("replacements") or []

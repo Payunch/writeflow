@@ -74,6 +74,7 @@ namespace WriteFlowWindows
         private readonly string _tokenPath;
         private string _token;
         private string _mode = "fluent";
+        private string _lang = "en-US";
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
 
         public TrayAppContext()
@@ -134,6 +135,21 @@ namespace WriteFlowWindows
                 modeMenu.DropDownItems.Add(item);
             }
             menu.Items.Add(modeMenu);
+
+            var langMenu = new ToolStripMenuItem("Dialect");
+            foreach (string l in new[] { "en-US", "en-GB" })
+            {
+                string langCopy = l;
+                var item = new ToolStripMenuItem(langCopy) { Checked = (_lang == langCopy) };
+                item.Click += (s, e) =>
+                {
+                    _lang = langCopy;
+                    foreach (ToolStripMenuItem sub in langMenu.DropDownItems)
+                        sub.Checked = (sub.Text == _lang);
+                };
+                langMenu.DropDownItems.Add(item);
+            }
+            menu.Items.Add(langMenu);
 
             menu.Items.Add("Sign In...", null, (s, e) => ShowLoginDialog());
             menu.Items.Add(new ToolStripSeparator());
@@ -249,13 +265,17 @@ namespace WriteFlowWindows
         {
             var req = (HttpWebRequest)WebRequest.Create(ApiBase + "/check");
             req.Method = "POST";
+            req.Timeout = 35000;
+            req.ReadWriteTimeout = 35000;
             req.ContentType = "application/json";
             req.Headers["Authorization"] = "Bearer " + _token;
 
             string payload = _json.Serialize(new Dictionary<string, object>
             {
                 { "text", text },
-                { "mode", mode }
+                { "mode", mode },
+                { "lang", _lang },
+                { "fast", false }
             });
             byte[] bytes = Encoding.UTF8.GetBytes(payload);
             using (var stream = req.GetRequestStream())
