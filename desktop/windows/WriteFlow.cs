@@ -50,7 +50,7 @@ namespace WriteFlowWindows
 
     public class TrayAppContext : ApplicationContext
     {
-        private const string ApiBase = "http://127.0.0.1:8001/api/v1";
+        private const string ApiBase = "https://writeflow.141.148.222.24.sslip.io/api/v1";
         private const int HOTKEY_ID = 9001;
         private const uint MOD_CONTROL = 0x0002;
         private const uint MOD_SHIFT = 0x0004;
@@ -171,17 +171,52 @@ namespace WriteFlowWindows
             try
             {
                 var result = CallCheckApi(selectedText, _mode);
-                string corrected = result.ContainsKey("corrected_text") && result["corrected_text"] != null
-                    ? result["corrected_text"].ToString()
+                string corrected = result.ContainsKey("corrected") && result["corrected"] != null
+                    ? result["corrected"].ToString()
                     : selectedText;
 
+                var issueLines = new List<string>();
                 int issueCount = 0;
-                if (result.ContainsKey("issues") && result["issues"] is System.Collections.ICollection)
+                if (result.ContainsKey("issues") && result["issues"] is System.Collections.IEnumerable)
                 {
-                    issueCount = ((System.Collections.ICollection)result["issues"]).Count;
+                    foreach (var obj in (System.Collections.IEnumerable)result["issues"])
+                    {
+                        var iss = obj as Dictionary<string, object>;
+                        if (iss != null)
+                        {
+                            issueCount++;
+                            string cat = iss.ContainsKey("category") && iss["category"] != null ? iss["category"].ToString() : "Correctness";
+                            string msg = iss.ContainsKey("message") && iss["message"] != null ? iss["message"].ToString() : "";
+                            string rep = "";
+                            if (iss.ContainsKey("replacements") && iss["replacements"] is System.Collections.IEnumerable)
+                            {
+                                foreach (var r in (System.Collections.IEnumerable)iss["replacements"]) { rep = r != null ? r.ToString() : ""; break; }
+                            }
+                            issueLines.Add(string.IsNullOrEmpty(rep)
+                                ? string.Format("• [{0}] {1}", cat, msg)
+                                : string.Format("• [{0}] {1} → {2}", cat, msg, rep));
+                        }
+                    }
                 }
 
-                ShowResultPopup(selectedText, corrected, issueCount, targetWindow, previousClipboard);
+                string scoreText = "";
+                if (result.ContainsKey("stats"))
+                {
+                    var stats = result["stats"] as Dictionary<string, object>;
+                    if (stats != null && stats.ContainsKey("score"))
+                    {
+                        scoreText = string.Format(" • Score {0}/100", stats["score"]);
+                    }
+                }
+
+                int? logId = null;
+                if (result.ContainsKey("log_id") && result["log_id"] != null)
+                {
+                    int parsed;
+                    if (int.TryParse(result["log_id"].ToString(), out parsed)) logId = parsed;
+                }
+
+                ShowResultPopup(selectedText, corrected, issueCount, scoreText, string.Join(Environment.NewLine, issueLines), logId, targetWindow, previousClipboard);
             }
             catch (WebException ex)
             {
@@ -230,17 +265,51 @@ namespace WriteFlowWindows
             }
         }
 
-        private void ShowResultPopup(string original, string corrected, int issueCount, IntPtr targetWindow, string previousClipboard)
+        private void SendFeedback(int? logId, bool accepted)
+        {
+            if (!logId.HasValue || string.IsNullOrEmpty(_token)) return;
+            try
+            {
+                var req = (HttpWebRequest)WebRequest.Create(ApiBase + "/feedback");
+                req.Method = "POST";
+                req.ContentType = "application/json";
+                req.Headers["Authorization"] = "Bearer " + _token;
+                string payload = _json.Serialize(new Dictionary<string, object>
+                {
+                    { "log_id", logId.Value },
+                    { "accepted", accepted }
+                });
+                byte[] bytes = Encoding.UTF8.GetBytes(payload);
+                using (var stream = req.GetRequestStream()) { stream.Write(bytes, 0, bytes.Length); }
+                using (var resp = (HttpWebResponse)req.GetResponse()) { }
+            }
+            catch { }
+        }
+
+        private void ShowResultPopup(string original, string corrected, int issueCount, string scoreText, string issuesSummary, int? logId, IntPtr targetWindow, string previousClipboard)
         {
             var form = new Form
             {
-                Text = string.Format("WriteFlow AI ({0}) — {1} issue(s)", _mode, issueCount),
-                Width = 520,
-                Height = 320,
+                Text = string.Format("WriteFlow AI ({0}) — {1} issue(s){2}", _mode, issueCount, scoreText),
+                Width = 560,
+                Height = 420,
                 StartPosition = FormStartPosition.CenterScreen,
                 TopMost = true,
                 FormBorderStyle = FormBorderStyle.FixedDialog,
                 MaximizeBox = false
+            };
+
+            var issuesBox = new TextBox
+            {
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Vertical,
+                Dock = DockStyle.Top,
+                Height = 120,
+                BackColor = Color.FromArgb(15, 23, 42),
+                ForeColor = Color.FromArgb(226, 232, 240),
+                Font = new Font("Segoe UI", 9),
+                Text = string.IsNullOrEmpty(issuesSummary) ? "✓ No grammar or spelling issues detected." : issuesSummary
             };
 
             var box = new TextBox
@@ -267,6 +336,7 @@ namespace WriteFlowWindows
             btnReplace.Click += (s, e) =>
             {
                 Clipboard.SetText(box.Text);
+                SendFeedback(logId, true);
                 form.Close();
                 if (targetWindow != IntPtr.Zero)
                 {
@@ -279,6 +349,7 @@ namespace WriteFlowWindows
             btnCopy.Click += (s, e) =>
             {
                 Clipboard.SetText(box.Text);
+                SendFeedback(logId, true);
                 form.Close();
             };
 
@@ -296,6 +367,7 @@ namespace WriteFlowWindows
             panel.Controls.Add(btnReplace);
 
             form.Controls.Add(box);
+            form.Controls.Add(issuesBox);
             form.Controls.Add(panel);
             form.ShowDialog();
         }
@@ -319,6 +391,11 @@ namespace WriteFlowWindows
             var lblPass = new Label { Text = "Password:", Left = 16, Top = 55, Width = 80 };
             var txtPass = new TextBox { Left = 100, Top = 53, Width = 225, UseSystemPasswordChar = true };
             var btnLogin = new Button { Text = "Sign In", Left = 245, Top = 100, Width = 80, Height = 28 };
+            var btnSignup = new Button { Text = "Create Account", Left = 100, Top = 100, Width = 120, Height = 28 };
+            btnSignup.Click += (s, e) =>
+            {
+                try { System.Diagnostics.Process.Start("https://writeflow.141.148.222.24.sslip.io/"); } catch { }
+            };
 
             btnLogin.Click += (s, e) =>
             {
@@ -353,7 +430,7 @@ namespace WriteFlowWindows
                 }
             };
 
-            form.Controls.AddRange(new Control[] { lblEmail, txtEmail, lblPass, txtPass, btnLogin });
+            form.Controls.AddRange(new Control[] { lblEmail, txtEmail, lblPass, txtPass, btnSignup, btnLogin });
             form.AcceptButton = btnLogin;
             form.ShowDialog();
         }
