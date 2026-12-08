@@ -54,7 +54,8 @@ namespace WriteFlowWindows
             { "havent", "haven't" }, { "hasnt", "hasn't" }, { "isnt", "isn't" },
             { "arent", "aren't" }, { "werent", "weren't" }, { "shouldnt", "shouldn't" },
             { "couldnt", "couldn't" }, { "wouldnt", "wouldn't" }, { "ive", "I've" },
-            { "im", "I'm" }, { "evevn", "even" }, { "okey", "Okay" }
+            { "im", "I'm" }, { "evevn", "even" }, { "okey", "Okay" },
+            { "grammeer", "grammar" }, { "englissh", "English" }
         };
 
         private static readonly KeyValuePair<string, string>[] PhraseRules = new KeyValuePair<string, string>[]
@@ -67,6 +68,7 @@ namespace WriteFlowWindows
             new KeyValuePair<string, string>(@"\bhas the ability to\b", "can"),
             new KeyValuePair<string, string>(@"\bmake a decision\b", "decide"),
             new KeyValuePair<string, string>(@"\btry to solved\b", "tried to solve"),
+            new KeyValuePair<string, string>(@"\bto teacher\b", "to teach"),
             new KeyValuePair<string, string>(@"\blet see\b", "let's see")
         };
 
@@ -310,6 +312,26 @@ namespace WriteFlowWindows
         private const uint VK_G = 0x47;
         private const uint VK_W = 0x57;
 
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left, Top, Right, Bottom; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct POINT { public int X, Y; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct GUITHREADINFO
+        {
+            public int cbSize;
+            public int flags;
+            public IntPtr hwndActive;
+            public IntPtr hwndFocus;
+            public IntPtr hwndCapture;
+            public IntPtr hwndMenuOwner;
+            public IntPtr hwndMoveSize;
+            public IntPtr hwndCaret;
+            public RECT rcCaret;
+        }
+
         [DllImport("user32.dll")]
         private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
         [DllImport("user32.dll")]
@@ -318,6 +340,12 @@ namespace WriteFlowWindows
         private static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+        [DllImport("user32.dll")]
+        private static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO lpgui);
+        [DllImport("user32.dll")]
+        private static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
 
         private readonly NotifyIcon _trayIcon;
         private readonly HotkeyWindow _hotkeyWindow;
@@ -489,7 +517,8 @@ namespace WriteFlowWindows
 
                 _lastTargetEl = el;
                 _lastTargetHwnd = GetForegroundWindow();
-                _lastRect = new Rectangle((int)rectWin.Left, (int)rectWin.Top, (int)rectWin.Width, (int)rectWin.Height);
+                var boxRect = new Rectangle((int)rectWin.Left, (int)rectWin.Top, (int)rectWin.Width, (int)rectWin.Height);
+                _lastRect = GetCaretAnchorRect(el, _lastTargetHwnd, boxRect);
 
                 if (text != _lastText)
                 {
@@ -503,6 +532,58 @@ namespace WriteFlowWindows
             {
                 _pill.Hide();
             }
+        }
+
+        private Rectangle GetCaretAnchorRect(AutomationElement el, IntPtr hwnd, Rectangle boxRect)
+        {
+            // 1. Try UIAutomation TextPattern selection caret (works in Win11 Notepad, Edge, Chrome, Word)
+            try
+            {
+                object tpObj;
+                if (el != null && el.TryGetCurrentPattern(TextPattern.Pattern, out tpObj))
+                {
+                    var tp = tpObj as TextPattern;
+                    if (tp != null)
+                    {
+                        var sel = tp.GetSelection();
+                        if (sel != null && sel.Length > 0)
+                        {
+                            var rects = sel[0].GetBoundingRectangles();
+                            if (rects != null && rects.Length > 0)
+                            {
+                                var r = rects[rects.Length - 1];
+                                if (!r.IsEmpty && r.Height > 0 && r.Height < 120)
+                                {
+                                    return new Rectangle((int)r.Right, (int)r.Top, 74, (int)r.Height + 34);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            // 2. Try Win32 GUIThreadInfo caret (works in classic Win32 edit controls)
+            try
+            {
+                if (hwnd != IntPtr.Zero)
+                {
+                    uint dummy;
+                    uint tid = GetWindowThreadProcessId(hwnd, out dummy);
+                    var gti = new GUITHREADINFO { cbSize = Marshal.SizeOf(typeof(GUITHREADINFO)) };
+                    if (GetGUIThreadInfo(tid, ref gti) && gti.hwndCaret != IntPtr.Zero)
+                    {
+                        var pt = new POINT { X = gti.rcCaret.Right, Y = gti.rcCaret.Bottom };
+                        if (ClientToScreen(gti.hwndCaret, ref pt))
+                        {
+                            return new Rectangle(pt.X + 8, pt.Y + 4, 68, 30);
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            return boxRect;
         }
 
         private string ReadElementText(AutomationElement el)
@@ -667,13 +748,31 @@ namespace WriteFlowWindows
             var btnAi = new Button { Text = "✨ AI Rewrite", Width = 105, Height = 28, BackColor = Color.FromArgb(56, 189, 248), ForeColor = Color.FromArgb(2, 6, 23), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) };
             btnAi.Click += (s, e) =>
             {
-                if (string.IsNullOrEmpty(_token)) { ShowLoginDialog(); if (string.IsNullOrEmpty(_token)) return; }
                 try
                 {
                     btnAi.Enabled = false;
                     btnAi.Text = "Working...";
-                    var res = CallCheckApi(text, _mode);
-                    string corrected = res.ContainsKey("corrected") && res["corrected"] != null ? res["corrected"].ToString() : text;
+                    string corrected = null;
+                    if (!string.IsNullOrEmpty(_token))
+                    {
+                        try
+                        {
+                            var res = CallCheckApi(text, _mode);
+                            if (res.ContainsKey("corrected") && res["corrected"] != null) corrected = res["corrected"].ToString();
+                        }
+                        catch { }
+                    }
+                    if (string.IsNullOrEmpty(corrected))
+                    {
+                        corrected = TryLocalOllamaRewrite(text, _mode);
+                    }
+                    if (string.IsNullOrEmpty(corrected))
+                    {
+                        if (string.IsNullOrEmpty(_token)) { ShowLoginDialog(); }
+                        btnAi.Enabled = true;
+                        btnAi.Text = "✨ AI Rewrite";
+                        return;
+                    }
                     WriteElementText(targetEl, targetHwnd, corrected);
                     _lastText = corrected;
                     _lastIssues = LocalOfflineEngine.Check(corrected);
@@ -744,6 +843,59 @@ namespace WriteFlowWindows
                 try { Clipboard.SetText(previousClipboard); } catch { }
                 _trayIcon.ShowBalloonTip(1500, "WriteFlow Offline", "✓ Looking good!", ToolTipIcon.Info);
             }
+        }
+
+        private string TryLocalOllamaRewrite(string text, string mode)
+        {
+            try
+            {
+                var tagsReq = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:11434/api/tags");
+                tagsReq.Timeout = 1200;
+                string modelName = null;
+                using (var tagsResp = (HttpWebResponse)tagsReq.GetResponse())
+                using (var reader = new StreamReader(tagsResp.GetResponseStream(), Encoding.UTF8))
+                {
+                    var tagsData = _json.Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
+                    var models = tagsData.ContainsKey("models") ? tagsData["models"] as System.Collections.IEnumerable : null;
+                    if (models != null)
+                    {
+                        foreach (var mObj in models)
+                        {
+                            var mDict = mObj as Dictionary<string, object>;
+                            if (mDict != null && mDict.ContainsKey("name"))
+                            {
+                                string n = mDict["name"].ToString();
+                                if (!n.Contains("embed")) { modelName = n; break; }
+                            }
+                        }
+                    }
+                }
+                if (string.IsNullOrEmpty(modelName)) return null;
+
+                string prompt = "You are an expert Grammarly-level English editor. Fix all spelling, grammar, tense, missing words, and punctuation errors in " + (_lang == "en-GB" ? "British English" : "American English") + ". Return ONLY the corrected text.\n\nText:\n" + text;
+                var req = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:11434/api/generate");
+                req.Method = "POST";
+                req.Timeout = 150000;
+                req.ReadWriteTimeout = 150000;
+                req.ContentType = "application/json";
+                string payload = _json.Serialize(new Dictionary<string, object>
+                {
+                    { "model", modelName },
+                    { "prompt", prompt },
+                    { "stream", false },
+                    { "keep_alive", "30m" },
+                    { "options", new Dictionary<string, object> { { "temperature", 0.1 } } }
+                });
+                byte[] bytes = Encoding.UTF8.GetBytes(payload);
+                using (var stream = req.GetRequestStream()) stream.Write(bytes, 0, bytes.Length);
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var reader = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    var res = _json.Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
+                    return res.ContainsKey("response") && res["response"] != null ? res["response"].ToString().Trim() : null;
+                }
+            }
+            catch { return null; }
         }
 
         private Dictionary<string, object> CallCheckApi(string text, string mode)
