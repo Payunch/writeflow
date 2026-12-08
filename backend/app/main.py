@@ -246,10 +246,11 @@ async def check_text(
     db: Session = Depends(get_db),
 ):
     issues = await check_with_languagetool(req.text, lang=req.lang)
+    quick_fixed = _apply_deterministic_fixes(req.text, issues)
     corrected = (
-        _apply_deterministic_fixes(req.text, issues)
+        quick_fixed
         if req.fast
-        else await rewrite_with_llm(req.text, mode=req.mode, lang=req.lang)
+        else await rewrite_with_llm(quick_fixed, mode=req.mode, lang=req.lang)
     )
 
     log_id: Optional[int] = None
