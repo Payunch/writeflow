@@ -27,7 +27,7 @@ def _ensure_model():
 def rewrite_text(text: str, mode: str = "fluent") -> str:
     _ensure_model()
     prefixes = {
-        "fluent": "Fix grammatical errors in this sentence: ",
+        "fluent": "Make this text fluent and fix all grammar and spelling errors: ",
         "professional": "Make this text more formal: ",
         "concise": "Make this text more concise: ",
     }
@@ -36,7 +36,7 @@ def rewrite_text(text: str, mode: str = "fluent") -> str:
     out_parts = []
     for sent in sentences:
         inp = _TOKENIZER(prefix + sent, return_tensors="pt", truncation=True, max_length=256).input_ids
-        out = _MODEL.generate(inp, max_length=256)
+        out = _MODEL.generate(inp, max_length=256, num_beams=4)
         fixed = _TOKENIZER.decode(out[0], skip_special_tokens=True).strip()
         out_parts.append(fixed or sent)
     return " ".join(out_parts)
