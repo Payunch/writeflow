@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#020617" />
+  <meta name="description" content="Create and preview WriteFlow app icons for web, mobile, browser extensions, and desktop." />
+  <title>WriteFlow Icon Studio</title>
+  <link rel="stylesheet" href="/icon-studio.css" />
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="WriteFlow home">
+      <span class="brand-mark" aria-hidden="true">W</span>
+      <span>WriteFlow <strong>Icon Studio</strong></span>
+    </a>
+    <a class="back-link" href="/">Back to editor</a>
+  </header>
+
+  <main class="studio">
+    <section class="intro">
+      <div class="intro-copy">
+        <p class="eyebrow">LOCAL ICON GENERATOR</p>
+        <h1>One mark. Every screen.</h1>
+        <p class="intro-text">Create a matching icon set for browsers, web apps, phones, and desktop. Previews and downloads are generated in your browser; your choices are not uploaded.</p>
+        <div class="hero-preview">
+          <div class="hero-icon-wrap">
+            <img id="hero-icon" alt="Animated preview of the WriteFlow app icon" />
+          </div>
+          <div>
+            <p class="hero-title">WriteFlow mark</p>
+            <p class="hero-subtitle">Live animated SVG preview</p>
+          </div>
+        </div>
+      </div>
+
+      <form id="icon-form" class="controls">
+        <h2>Customize</h2>
+        <label class="field">
+          <span>Letters or initials</span>
+          <input id="monogram" name="monogram" type="text" value="W" maxlength="3" autocomplete="off" spellcheck="false" aria-describedby="monogram-help" />
+          <small id="monogram-help">Use up to 3 characters.</small>
+        </label>
+        <label class="field color-field">
+          <span>Accent color</span>
+          <input id="accent" name="accent" type="color" value="#10b981" />
+        </label>
+        <label class="field">
+          <span>Icon shape</span>
+          <select id="shape" name="shape">
+            <option value="squircle">Rounded square</option>
+            <option value="circle">Circle</option>
+            <option value="square">Square</option>
+          </select>
+        </label>
+        <button id="generate-btn" class="primary-button" type="submit">Generate icon set</button>
+        <div class="download-actions">
+          <a id="download-svg" class="secondary-button" aria-disabled="true" tabindex="-1">Animated SVG</a>
+          <a id="download-static-svg" class="secondary-button" aria-disabled="true" tabindex="-1">Static SVG</a>
+          <a id="download-ico" class="secondary-button full-width" aria-disabled="true" tabindex="-1">Windows .ICO</a>
+        </div>
+      </form>
+    </section>
+
+    <section id="generation-status" class="generation-status" aria-live="polite" aria-busy="false">
+      <span id="status-mark" class="status-mark" aria-hidden="true">W</span>
+      <div class="status-content">
+        <div class="status-row">
+          <strong id="status-label">Preparing previews…</strong>
+          <span id="status-count">0%</span>
+        </div>
+        <progress id="generation-progress" max="100" value="0" aria-label="Icon generation progress"></progress>
+      </div>
+    </section>
+
+    <section class="previews" aria-labelledby="previews-heading">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">PLATFORM PREVIEWS</p>
+          <h2 id="previews-heading">Sized for where you use WriteFlow</h2>
+        </div>
+        <p class="section-note">Select any size to download its PNG.</p>
+      </div>
+      <div id="preview-grid" class="preview-grid"></div>
+    </section>
+    <p id="studio-error" class="studio-error" role="alert" hidden></p>
+    <footer class="footer-note">Icons are rendered locally in this browser. PNG previews are static; the animated SVG keeps its motion and respects reduced-motion settings.</footer>
+  </main>
+  <script src="/icon-studio.js" defer></script>
+</body>
+</html>

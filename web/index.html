@@ -12,13 +12,14 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col">
-  <header class="border-b border-slate-800 px-4 sm:px-6 py-4 flex items-center justify-between gap-2">
+  <header class="border-b border-slate-800 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-2">
     <div class="flex items-center gap-2 sm:gap-3">
-      <div class="w-8 h-8 rounded-lg bg-emerald-500 text-slate-950 font-bold flex items-center justify-center shrink-0">W</div>
+      <div id="brand-mark" class="brand-mark w-8 h-8 rounded-lg bg-emerald-500 text-slate-950 font-bold flex items-center justify-center shrink-0" aria-hidden="true">W</div>
       <span class="font-semibold text-base sm:text-lg tracking-tight">WriteFlow AI</span>
       <span class="text-xs bg-emerald-500/15 text-emerald-400 px-2 py-0.5 rounded-full">100% Free</span>
     </div>
-    <div class="flex items-center gap-2">
+    <div class="flex flex-wrap items-center justify-end gap-2">
+      <a href="/icon-studio.html" class="icon-studio-link">Icon Studio</a>
       <button id="install-btn" class="hidden px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-medium">Install App</button>
       <div id="user-bar" class="hidden items-center gap-2 sm:gap-3 text-sm">
         <span id="user-email" class="text-slate-400 hidden sm:inline"></span>
@@ -121,7 +122,7 @@
             <input id="autocheck-toggle" type="checkbox" checked class="accent-emerald-500" />
             <span>Auto-check as I type</span>
           </label>
-          <span id="check-status" class="text-xs px-2.5 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-400">Ready</span>
+          <span id="check-status" class="text-xs px-2.5 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-400" aria-live="polite">Ready</span>
         </div>
         <button id="check-btn" class="px-5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition">
           Check Now

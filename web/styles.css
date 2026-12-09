@@ -219,3 +219,38 @@ select { background-color: #0f172a; }
   padding: 0.125rem 0.375rem;
 }
 .wf-dismiss-btn:hover { color: #e2e8f0; }
+.icon-studio-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  border-radius: 0.625rem;
+  color: #6ee7b7;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.icon-studio-link:hover { background: rgba(16, 185, 129, 0.12); }
+.brand-mark { position: relative; }
+.brand-mark::after {
+  position: absolute;
+  inset: -3px;
+  border: 2px solid transparent;
+  border-top-color: #34d399;
+  border-right-color: rgba(52, 211, 153, 0.35);
+  border-radius: 0.75rem;
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+}
+.brand-mark.is-generating::after {
+  opacity: 1;
+  animation: wf-mark-spin 0.9s linear infinite;
+}
+@keyframes wf-mark-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .brand-mark.is-generating::after { animation: none; border-color: #34d399; }
+}

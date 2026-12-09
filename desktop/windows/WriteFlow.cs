@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Automation;
 using System.Windows.Forms;
@@ -747,6 +749,76 @@ namespace WriteFlowWindows
         public void Dispose() { DestroyHandle(); }
     }
 
+    public sealed class AnimatedBrandMark : Control
+    {
+        private readonly System.Windows.Forms.Timer _timer;
+        private float _angle;
+        private bool _active;
+
+        public AnimatedBrandMark()
+        {
+            Size = new Size(28, 28);
+            AccessibleName = "WriteFlow AI";
+            AccessibleRole = AccessibleRole.Graphic;
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+            _timer = new System.Windows.Forms.Timer { Interval = 40 };
+            _timer.Tick += (s, e) =>
+            {
+                _angle += 0.16f;
+                if (_angle >= Math.PI * 2) _angle -= (float)(Math.PI * 2);
+                Invalidate();
+            };
+        }
+
+        public void Start()
+        {
+            _active = true;
+            AccessibleDescription = "WriteFlow is generating a rewrite";
+            _timer.Start();
+            Invalidate();
+        }
+
+        public void Stop()
+        {
+            _active = false;
+            AccessibleDescription = "WriteFlow is ready";
+            _timer.Stop();
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            int side = Math.Min(Width, Height) - 4;
+            if (side <= 0) return;
+            var bounds = new Rectangle((Width - side) / 2, (Height - side) / 2, side, side);
+            using (var background = new SolidBrush(Color.FromArgb(16, 185, 129)))
+                e.Graphics.FillRectangle(background, bounds);
+            using (var font = new Font("Segoe UI", 13, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (var foreground = new SolidBrush(Color.FromArgb(2, 6, 23)))
+            using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                e.Graphics.DrawString("W", font, foreground, bounds, format);
+
+            if (_active)
+            {
+                float radius = side * 0.43f;
+                float centerX = bounds.Left + bounds.Width / 2f;
+                float centerY = bounds.Top + bounds.Height / 2f;
+                float dotX = centerX + (float)Math.Cos(_angle) * radius;
+                float dotY = centerY + (float)Math.Sin(_angle) * radius;
+                using (var orbit = new SolidBrush(Color.White))
+                    e.Graphics.FillEllipse(orbit, dotX - 2.5f, dotY - 2.5f, 5, 5);
+            }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _timer.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
     public class TrayAppContext : ApplicationContext
     {
         private const string ApiBase = "https://writeflow.141.148.222.24.sslip.io/api/v1";
@@ -810,6 +882,7 @@ namespace WriteFlowWindows
         private Rectangle _lastRect = Rectangle.Empty;
         private bool _popupOpen = false;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
+        private const string IconStudioUrl = "https://writeflow.141.148.222.24.sslip.io/icon-studio.html";
 
         public TrayAppContext()
         {
@@ -928,6 +1001,17 @@ namespace WriteFlowWindows
 
             menu.Items.Add("Word Preferences & Dictionary...", null, (s, e) => ShowWordPreferencesDialog());
             menu.Items.Add("Sign In (for Cloud AI Rewrite)...", null, (s, e) => ShowLoginDialog());
+            menu.Items.Add("Open Icon Studio...", null, (s, e) =>
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo { FileName = IconStudioUrl, UseShellExecute = true });
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Could not open Icon Studio: " + ex.Message, "WriteFlow AI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Exit", null, (s, e) => ExitApp());
             return menu;
@@ -1222,33 +1306,35 @@ namespace WriteFlowWindows
             bottom.Controls.Add(btnClose);
 
             var btnAi = new Button { Text = "✨ AI Rewrite", Width = 128, Height = 28, BackColor = Color.FromArgb(56, 189, 248), ForeColor = Color.FromArgb(2, 6, 23), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) };
-            btnAi.Click += (s, e) =>
+            var rewriteMark = new AnimatedBrandMark { Margin = new Padding(5, 3, 3, 3) };
+            btnAi.Click += async (s, e) =>
             {
+                btnAi.Enabled = false;
+                btnAi.Text = "Working...";
+                rewriteMark.Start();
+                form.Enabled = false;
                 try
                 {
-                    btnAi.Enabled = false;
-                    btnAi.Text = "Working...";
                     // Stage 1: apply deterministic offline rules first so CoEdIT gets clean base text
                     string stage1 = issues.Count > 0 ? LocalOfflineEngine.ApplyAll(text, issues) : text;
-                    string corrected = TryLocalCoeditRewrite(stage1, _mode);
-                    if (string.IsNullOrEmpty(corrected) && !string.IsNullOrEmpty(_token))
+                    string rewriteMode = _mode;
+                    string token = _token;
+                    string corrected = await Task.Run(() =>
                     {
-                        try
+                        string result = TryLocalCoeditRewrite(stage1, rewriteMode);
+                        if (string.IsNullOrEmpty(result) && !string.IsNullOrEmpty(token))
                         {
-                            var res = CallCheckApi(stage1, _mode);
-                            if (res.ContainsKey("corrected") && res["corrected"] != null) corrected = res["corrected"].ToString();
+                            try
+                            {
+                                var res = CallCheckApi(stage1, rewriteMode);
+                                if (res.ContainsKey("corrected") && res["corrected"] != null) result = res["corrected"].ToString();
+                            }
+                            catch { }
                         }
-                        catch { }
-                    }
-                    if (string.IsNullOrEmpty(corrected))
-                    {
-                        corrected = TryLocalOllamaRewrite(stage1, _mode);
-                    }
-                    if (string.IsNullOrEmpty(corrected))
-                    {
-                        corrected = stage1;
-                    }
-                    LearnedRuleStore.SyncLearnAsync(ApiBase, _token, text, corrected, _mode);
+                        if (string.IsNullOrEmpty(result)) result = TryLocalOllamaRewrite(stage1, rewriteMode);
+                        return string.IsNullOrEmpty(result) ? stage1 : result;
+                    });
+                    LearnedRuleStore.SyncLearnAsync(ApiBase, token, text, corrected, rewriteMode);
                     WriteElementText(targetEl, targetHwnd, corrected);
                     _lastText = corrected;
                     _lastIssues = LocalOfflineEngine.Check(corrected);
@@ -1257,11 +1343,20 @@ namespace WriteFlowWindows
                 catch (Exception ex)
                 {
                     MessageBox.Show("Offline or API error: " + ex.Message, "WriteFlow AI", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    btnAi.Enabled = true;
-                    btnAi.Text = "✨ AI Rewrite";
+                }
+                finally
+                {
+                    if (!form.IsDisposed) form.Enabled = true;
+                    if (!rewriteMark.IsDisposed) rewriteMark.Stop();
+                    if (!btnAi.IsDisposed)
+                    {
+                        btnAi.Enabled = true;
+                        btnAi.Text = "✨ AI Rewrite";
+                    }
                 }
             };
             bottom.Controls.Add(btnAi);
+            bottom.Controls.Add(rewriteMark);
 
             if (issues.Count > 0)
             {

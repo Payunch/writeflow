@@ -262,6 +262,9 @@ function renderIssues(issues) {
 }
 
 async function runCheck() {
+  const seq = ++activeCheckSeq;
+  const btn = document.getElementById("check-btn");
+  const brandMark = document.getElementById("brand-mark");
   const rawText = inputEl.value;
   if (!rawText.trim()) {
     currentIssues = [];
@@ -271,13 +274,22 @@ async function runCheck() {
     document.getElementById("output-text").textContent = "";
     document.getElementById("feedback-actions").classList.add("hidden");
     checkStatusEl.textContent = "Ready";
+    btn.disabled = false;
+    brandMark.classList.remove("is-generating");
+    brandMark.setAttribute("aria-busy", "false");
     return;
   }
-  if (!navigator.onLine) return;
+  if (!navigator.onLine) {
+    checkStatusEl.textContent = "Offline";
+    btn.disabled = false;
+    brandMark.classList.remove("is-generating");
+    brandMark.setAttribute("aria-busy", "false");
+    return;
+  }
 
-  const seq = ++activeCheckSeq;
-  const btn = document.getElementById("check-btn");
   btn.disabled = true;
+  brandMark.classList.add("is-generating");
+  brandMark.setAttribute("aria-busy", "true");
   checkStatusEl.textContent = "Checking...";
   editorError.classList.add("hidden");
 
@@ -301,6 +313,7 @@ async function runCheck() {
       return;
     }
     const data = await res.json();
+    if (seq !== activeCheckSeq) return;
     if (!res.ok) throw new Error(data.detail || "Could not check text");
 
     currentLogId = data.log_id;
@@ -315,11 +328,16 @@ async function runCheck() {
       ? `${currentIssues.length} suggestion${currentIssues.length === 1 ? "" : "s"}`
       : "✓ Looking good";
   } catch (err) {
+    if (seq !== activeCheckSeq) return;
     editorError.textContent = err.message || "Could not check text";
     editorError.classList.remove("hidden");
     checkStatusEl.textContent = "Error";
   } finally {
-    btn.disabled = false;
+    if (seq === activeCheckSeq) {
+      btn.disabled = false;
+      brandMark.classList.remove("is-generating");
+      brandMark.setAttribute("aria-busy", "false");
+    }
   }
 }
 

@@ -117,3 +117,21 @@ human-reviewed meaning-changing errors in the release sample, agreed p95
 latency, and a tested compatibility matrix for supported editors. Set numeric
 targets from a measured baseline; do not present targets as achieved results.
 
+## 7. Icon Studio & Generation Feedback (Source Changes)
+
+- `web/icon-studio.html` adds a responsive, browser-local icon generator with
+  animated/static SVG exports, platform previews, PNG sizes from 16px through
+  1024px, and a multi-size Windows `.ico`.
+- The studio is linked from the web editor, Chrome extension popup, Windows tray
+  menu, and Android app. Linux Tauri uses the web UI and receives the same entry
+  after the web frontend is deployed.
+- The WriteFlow mark animates during web checks, extension AI rewrites, Windows
+  AI rewrites, Android keyboard rewrites, and Android text-selection rewrites.
+  Reduced-motion preferences are respected in the web and extension clients.
+- The Windows client was rebuilt locally as `desktop/windows/WriteFlow_v13.exe`,
+  and `writeflow-extension.zip` was regenerated with the updated extension
+  source.
+- The Oracle web frontend has not been deployed, so the new hosted Icon Studio
+  URL is not live yet. The Android APK also remains unbuilt; no Gradle
+  installation or wrapper is present in this workspace.
+
