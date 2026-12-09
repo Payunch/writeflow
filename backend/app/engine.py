@@ -1,12 +1,15 @@
 import difflib
 import json
+import logging
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import httpx
 
 from .config import settings
 from .rules import detect_grammar_issues, detect_style_issues
+
+logger = logging.getLogger(__name__)
 
 QWERTY_ADJACENT = {
     "q": {"w", "a", "s"}, "w": {"q", "e", "a", "s", "d"}, "e": {"w", "r", "s", "d", "f"},
@@ -33,8 +36,17 @@ TECH_WHITELIST = {
     "linux", "jwt", "cors", "websocket", "ws", "grammarly", "chatgpt", "gemini", "claude",
     "github", "gitlab", "vscode", "docker", "kubernetes", "k8s", "ubuntu", "debian",
     "python", "rust", "golang", "typescript", "javascript", "google", "firefox", "chrome",
-    "writeflow", "repo", "repos", "sslip", "nginx", "pm2", "apk", "exe",
+    "sqlalchemy", "writeflow", "repo", "repos", "sslip", "nginx", "pm2", "apk", "exe",
 }
+
+BRITISH_ENGLISH_WORDS = {
+    "colour", "colours", "colourful", "coloured", "colouring",
+    "organisation", "organisations", "organise", "organises", "organised", "organising",
+    "centre", "centres", "theatre", "theatres", "travelling", "cancelled",
+    "favourite", "favourites", "neighbour", "neighbours", "labour", "licence",
+    "defence", "analyse", "analysed", "analysing",
+}
+URL_PATTERN = re.compile(r"(?:https?://|www\.)[^\s<>]+", re.IGNORECASE)
 
 try:
     from spellchecker import SpellChecker
@@ -88,7 +100,26 @@ def _normalize_category(raw: str, rule_id: str = "") -> str:
     return "Correctness"
 
 
-async def check_with_languagetool(text: str, lang: str = "en-US") -> List[Dict[str, Any]]:
+def _overlaps_url(text: str, start: int, end: int) -> bool:
+    return any(start < match.end() and end > match.start() for match in URL_PATTERN.finditer(text))
+
+
+def _is_first_word_in_sentence(text: str, start: int) -> bool:
+    prefix = text[:start]
+    sentence_start = max(
+        prefix.rfind("."),
+        prefix.rfind("!"),
+        prefix.rfind("?"),
+        prefix.rfind("\n"),
+    ) + 1
+    return not prefix[sentence_start:].strip()
+
+
+async def check_with_languagetool(
+    text: str,
+    lang: str = "en-US",
+    diagnostics: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
     """Stage 1: Fast rule-based spelling & grammar check via LanguageTool + offline rules."""
     issues: List[Dict[str, Any]] = []
     try:
@@ -97,24 +128,55 @@ async def check_with_languagetool(text: str, lang: str = "en-US") -> List[Dict[s
                 settings.LANGUAGETOOL_URL,
                 data={"text": text, "language": lang},
             )
+            if diagnostics is not None:
+                diagnostics["languagetool"] = {
+                    "status": "ok" if resp.status_code == 200 else "http_error",
+                    "http_status": resp.status_code,
+                }
             if resp.status_code == 200:
                 matches = resp.json().get("matches", [])
                 for m in matches:
                     rule = m.get("rule", {})
                     rule_id = rule.get("id", "")
                     raw_cat = rule.get("issueType") or rule.get("category", {}).get("name", "")
+                    offset = m.get("offset", 0)
+                    length = m.get("length", 0)
+                    category = _normalize_category(raw_cat, rule_id)
+                    original = text[offset:offset + length]
+                    if (
+                        lang == "en-GB"
+                        and rule_id.startswith("OXFORD_SPELLING_Z_NOT_S")
+                        and original.casefold() in BRITISH_ENGLISH_WORDS
+                    ):
+                        continue
+                    if category == "Spelling" and (
+                        original.casefold() in TECH_WHITELIST
+                        or _overlaps_url(text, offset, offset + length)
+                        or (
+                            lang == "en-GB"
+                            and original.casefold() in BRITISH_ENGLISH_WORDS
+                        )
+                    ):
+                        continue
                     issues.append(
                         {
-                            "offset": m.get("offset", 0),
-                            "length": m.get("length", 0),
+                            "offset": offset,
+                            "length": length,
                             "message": m.get("message", ""),
                             "replacements": [r.get("value", "") for r in m.get("replacements", [])[:3]],
                             "rule_id": rule_id,
-                            "category": _normalize_category(raw_cat, rule_id),
+                            "category": category,
                         }
                     )
-    except Exception:
-        pass
+            else:
+                logger.warning("LanguageTool returned HTTP %s", resp.status_code)
+    except Exception as exc:
+        if diagnostics is not None:
+            diagnostics["languagetool"] = {
+                "status": "error",
+                "error_type": type(exc).__name__,
+            }
+        logger.warning("LanguageTool request failed (%s)", type(exc).__name__)
 
     try:
         for item in detect_grammar_issues(text) + detect_style_issues(text):
@@ -130,6 +192,7 @@ async def check_with_languagetool(text: str, lang: str = "en-US") -> List[Dict[s
                     "replacements": repl[:3],
                     "rule_id": rule_id,
                     "category": _normalize_category(item.get("category", ""), rule_id),
+                    "severity": item.get("severity"),
                 }
             )
     except Exception:
@@ -140,7 +203,19 @@ async def check_with_languagetool(text: str, lang: str = "en-US") -> List[Dict[s
             for match in re.finditer(r"\b[a-zA-Z]{2,}\b", text):
                 word = match.group(0)
                 low = word.lower()
-                if low in TECH_WHITELIST or word.isupper():
+                if _overlaps_url(text, match.start(), match.end()):
+                    continue
+                if (
+                    (match.start() > 0 and text[match.start() - 1] in "'\u2019")
+                    or (match.end() < len(text) and text[match.end()] in "'\u2019")
+                ):
+                    continue
+                if (
+                    low in TECH_WHITELIST
+                    or word.isupper()
+                    or (lang == "en-GB" and low in BRITISH_ENGLISH_WORDS)
+                    or (word[0].isupper() and not _is_first_word_in_sentence(text, match.start()))
+                ):
                     continue
                 if low not in _SPELL:
                     cands = list(_SPELL.candidates(low) or [])
@@ -166,6 +241,7 @@ async def check_with_languagetool(text: str, lang: str = "en-US") -> List[Dict[s
     # Deduplicate overlapping spans so inline underlines render cleanly
     deduped: List[Dict[str, Any]] = []
     seen_spans: list[tuple[int, int]] = []
+    issues.sort(key=lambda item: 0 if item.get("severity") == "critical" else 1)
     for iss in issues:
         start = iss.get("offset", 0)
         end = start + iss.get("length", 0)

@@ -1,0 +1,790 @@
+{
+  "benchmark": "writeflow-general-english-starter",
+  "label_status": "synthetic_draft_needs_human_review",
+  "split": "development",
+  "note": "Starter results are diagnostic only. The current engine may fall back when the configured provider is unavailable; this runner cannot distinguish provider results from fallback results.",
+  "case_count": 100,
+  "word_count": 747,
+  "true_positives": 34,
+  "false_positives": 15,
+  "false_negatives": 16,
+  "precision": 0.6939,
+  "recall": 0.68,
+  "false_positives_per_1000_words": 20.08,
+  "by_category": {
+    "grammar": {
+      "case_count": 19,
+      "word_count": 122,
+      "true_positives": 13,
+      "false_positives": 3,
+      "false_negatives": 6,
+      "precision": 0.8125,
+      "recall": 0.6842,
+      "false_positives_per_1000_words": 24.59
+    },
+    "redundancy": {
+      "case_count": 1,
+      "word_count": 7,
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "false_positives_per_1000_words": 0.0
+    },
+    "clean": {
+      "case_count": 49,
+      "word_count": 374,
+      "true_positives": 0,
+      "false_positives": 7,
+      "false_negatives": 0,
+      "precision": 0.0,
+      "recall": null,
+      "false_positives_per_1000_words": 18.72
+    },
+    "spelling": {
+      "case_count": 10,
+      "word_count": 62,
+      "true_positives": 10,
+      "false_positives": 1,
+      "false_negatives": 0,
+      "precision": 0.9091,
+      "recall": 1.0,
+      "false_positives_per_1000_words": 16.13
+    },
+    "punctuation": {
+      "case_count": 10,
+      "word_count": 86,
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 10,
+      "precision": 0.0,
+      "recall": 0.0,
+      "false_positives_per_1000_words": 11.63
+    },
+    "clarity": {
+      "case_count": 10,
+      "word_count": 87,
+      "true_positives": 10,
+      "false_positives": 2,
+      "false_negatives": 0,
+      "precision": 0.8333,
+      "recall": 1.0,
+      "false_positives_per_1000_words": 22.99
+    },
+    "protected-text": {
+      "case_count": 1,
+      "word_count": 9,
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 0,
+      "precision": 0.0,
+      "recall": null,
+      "false_positives_per_1000_words": 111.11
+    }
+  },
+  "latency_p50_ms": 991.73,
+  "latency_p95_ms": 1121.59,
+  "cases": [
+    {
+      "id": "dev-001",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1226.03
+    },
+    {
+      "id": "dev-002",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 986.7
+    },
+    {
+      "id": "dev-003",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1023.07
+    },
+    {
+      "id": "dev-004",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 983.64
+    },
+    {
+      "id": "dev-005",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 972.19
+    },
+    {
+      "id": "dev-006",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1091.3
+    },
+    {
+      "id": "dev-007",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1106.98
+    },
+    {
+      "id": "dev-008",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1034.42
+    },
+    {
+      "id": "dev-009",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 964.33
+    },
+    {
+      "id": "dev-010",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1016.95
+    },
+    {
+      "id": "dev-011",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 920.82
+    },
+    {
+      "id": "dev-012",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1007.24
+    },
+    {
+      "id": "dev-013",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 989.72
+    },
+    {
+      "id": "dev-014",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1018.09
+    },
+    {
+      "id": "dev-015",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 988.35
+    },
+    {
+      "id": "dev-016",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1043.14
+    },
+    {
+      "id": "dev-017",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1033.65
+    },
+    {
+      "id": "dev-018",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 930.83
+    },
+    {
+      "id": "dev-019",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1080.08
+    },
+    {
+      "id": "dev-020",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1007.4
+    },
+    {
+      "id": "dev-021",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 944.13
+    },
+    {
+      "id": "dev-022",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1073.5
+    },
+    {
+      "id": "dev-023",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1003.51
+    },
+    {
+      "id": "dev-024",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 919.31
+    },
+    {
+      "id": "dev-025",
+      "true_positives": 1,
+      "false_positives": 1,
+      "false_negatives": 0,
+      "latency_ms": 1037.11
+    },
+    {
+      "id": "dev-026",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1063.06
+    },
+    {
+      "id": "dev-027",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1034.31
+    },
+    {
+      "id": "dev-028",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 1,
+      "latency_ms": 982.74
+    },
+    {
+      "id": "dev-029",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 1,
+      "latency_ms": 903.16
+    },
+    {
+      "id": "dev-030",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 926.23
+    },
+    {
+      "id": "dev-031",
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 1,
+      "latency_ms": 936.17
+    },
+    {
+      "id": "dev-032",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 1,
+      "latency_ms": 955.13
+    },
+    {
+      "id": "dev-033",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1018.1
+    },
+    {
+      "id": "dev-034",
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 1,
+      "latency_ms": 977.09
+    },
+    {
+      "id": "dev-035",
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 1,
+      "latency_ms": 927.14
+    },
+    {
+      "id": "dev-036",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1033.77
+    },
+    {
+      "id": "dev-037",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 1,
+      "latency_ms": 961.31
+    },
+    {
+      "id": "dev-038",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 1,
+      "latency_ms": 922.87
+    },
+    {
+      "id": "dev-039",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 1,
+      "latency_ms": 957.75
+    },
+    {
+      "id": "dev-040",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 1,
+      "latency_ms": 987.64
+    },
+    {
+      "id": "dev-041",
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 1,
+      "latency_ms": 977.31
+    },
+    {
+      "id": "dev-042",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 1,
+      "latency_ms": 1038.53
+    },
+    {
+      "id": "dev-043",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 1,
+      "latency_ms": 939.95
+    },
+    {
+      "id": "dev-044",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 1,
+      "latency_ms": 954.11
+    },
+    {
+      "id": "dev-045",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 1,
+      "latency_ms": 919.96
+    },
+    {
+      "id": "dev-046",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 1,
+      "latency_ms": 1055.03
+    },
+    {
+      "id": "dev-047",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1032.0
+    },
+    {
+      "id": "dev-048",
+      "true_positives": 1,
+      "false_positives": 1,
+      "false_negatives": 0,
+      "latency_ms": 1121.59
+    },
+    {
+      "id": "dev-049",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 963.09
+    },
+    {
+      "id": "dev-050",
+      "true_positives": 1,
+      "false_positives": 1,
+      "false_negatives": 0,
+      "latency_ms": 922.83
+    },
+    {
+      "id": "dev-051",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1073.54
+    },
+    {
+      "id": "dev-052",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1027.86
+    },
+    {
+      "id": "dev-053",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 996.08
+    },
+    {
+      "id": "dev-054",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1027.78
+    },
+    {
+      "id": "dev-055",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 985.3
+    },
+    {
+      "id": "dev-056",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 988.92
+    },
+    {
+      "id": "dev-057",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 947.8
+    },
+    {
+      "id": "dev-058",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 914.39
+    },
+    {
+      "id": "dev-059",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1016.58
+    },
+    {
+      "id": "dev-060",
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 0,
+      "latency_ms": 991.73
+    },
+    {
+      "id": "dev-061",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 989.38
+    },
+    {
+      "id": "dev-062",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1098.64
+    },
+    {
+      "id": "dev-063",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1083.89
+    },
+    {
+      "id": "dev-064",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 888.88
+    },
+    {
+      "id": "dev-065",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1043.83
+    },
+    {
+      "id": "dev-066",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 986.75
+    },
+    {
+      "id": "dev-067",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 926.02
+    },
+    {
+      "id": "dev-068",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 975.43
+    },
+    {
+      "id": "dev-069",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 928.79
+    },
+    {
+      "id": "dev-070",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1149.52
+    },
+    {
+      "id": "dev-071",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 965.71
+    },
+    {
+      "id": "dev-072",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 930.93
+    },
+    {
+      "id": "dev-073",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 951.75
+    },
+    {
+      "id": "dev-074",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 954.88
+    },
+    {
+      "id": "dev-075",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 979.86
+    },
+    {
+      "id": "dev-076",
+      "true_positives": 0,
+      "false_positives": 2,
+      "false_negatives": 0,
+      "latency_ms": 2398.94
+    },
+    {
+      "id": "dev-077",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1059.17
+    },
+    {
+      "id": "dev-078",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1105.33
+    },
+    {
+      "id": "dev-079",
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 0,
+      "latency_ms": 985.79
+    },
+    {
+      "id": "dev-080",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 932.94
+    },
+    {
+      "id": "dev-081",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 994.95
+    },
+    {
+      "id": "dev-082",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1026.09
+    },
+    {
+      "id": "dev-083",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1003.16
+    },
+    {
+      "id": "dev-084",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 945.35
+    },
+    {
+      "id": "dev-085",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 963.82
+    },
+    {
+      "id": "dev-086",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1058.11
+    },
+    {
+      "id": "dev-087",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1001.25
+    },
+    {
+      "id": "dev-088",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 931.03
+    },
+    {
+      "id": "dev-089",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1132.67
+    },
+    {
+      "id": "dev-090",
+      "true_positives": 0,
+      "false_positives": 2,
+      "false_negatives": 0,
+      "latency_ms": 1345.04
+    },
+    {
+      "id": "dev-091",
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 0,
+      "latency_ms": 1105.46
+    },
+    {
+      "id": "dev-092",
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 0,
+      "latency_ms": 988.53
+    },
+    {
+      "id": "dev-093",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1088.36
+    },
+    {
+      "id": "dev-094",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1108.87
+    },
+    {
+      "id": "dev-095",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 978.86
+    },
+    {
+      "id": "dev-096",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1026.22
+    },
+    {
+      "id": "dev-097",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 993.25
+    },
+    {
+      "id": "dev-098",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1007.8
+    },
+    {
+      "id": "dev-099",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1094.03
+    },
+    {
+      "id": "dev-100",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1003.49
+    }
+  ]
+}

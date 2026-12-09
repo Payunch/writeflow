@@ -203,7 +203,6 @@
     } else {
       chrome.runtime.sendMessage({ type: "LEARN", original: origSlice, corrected: rep });
     }
-    panelOpen = false;
     scheduleCheck(activeEl);
   }
 
@@ -234,7 +233,6 @@
     } else if (updated !== origText) {
       chrome.runtime.sendMessage({ type: "LEARN", original: origText, corrected: updated });
     }
-    panelOpen = false;
     scheduleCheck(activeEl);
   }
 

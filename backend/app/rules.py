@@ -11,6 +11,23 @@ Implements the advanced stylistic checks that make Grammarly feel premium:
 import re
 from typing import List, Dict, Any
 
+_PUNCTUATION_FINITE_VERBS = (
+    "am|are|is|was|were|have|has|had|do|does|did|will|would|can|could|"
+    "should|must|might|may|send|sends|sent|check|checks|checked|review|"
+    "reviews|reviewed|publish|publishes|published|end|ends|ended|cover|"
+    "covers|covered|include|includes|included|need|needs|update|updates|"
+    "updated|submit|submits|submitted|share|shares|shared|meet|meets|met"
+)
+_PUNCTUATION_FINITE_VERB_RE = re.compile(
+    rf"\b(?:{_PUNCTUATION_FINITE_VERBS})\b",
+    re.IGNORECASE,
+)
+
+
+def _contains_punctuation_finite_verb(text: str) -> bool:
+    return _PUNCTUATION_FINITE_VERB_RE.search(text) is not None
+
+
 # Common wordy phrases and their concise replacements
 WORDINESS_MAP = {
     r"\bin order to\b": ("to", "Wordy phrase. 'To' is more direct and concise."),
@@ -361,6 +378,96 @@ def detect_grammar_issues(text: str) -> List[Dict[str, Any]]:
             "severity": "critical"
         })
 
+    # 4b. Agreement with common plural subjects and singular determiners
+    plural_subject_fixes = {
+        "shows": "show",
+        "has": "have",
+        "is": "are",
+        "does": "do",
+        "was": "were",
+    }
+    plural_subjects = (
+        "results|options|reports|changes|files|issues|suggestions|documents"
+    )
+    for m in re.finditer(
+        rf"\b({plural_subjects})\s+({'|'.join(plural_subject_fixes)})\b",
+        text,
+        re.IGNORECASE,
+    ):
+        subject, verb = m.groups()
+        replacement_verb = plural_subject_fixes[verb.lower()]
+        if verb.isupper():
+            replacement_verb = replacement_verb.upper()
+        elif verb[0].isupper():
+            replacement_verb = replacement_verb.capitalize()
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "PLURAL_SUBJECT_AGREEMENT",
+            "message": f"Plural subject '{subject}' requires '{replacement_verb}'.",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": m.group(0),
+            "replacements": [f"{subject} {replacement_verb}"],
+            "severity": "critical"
+        })
+
+    for m in re.finditer(
+        r"\b((?:each|every|either|neither)\s+[a-zA-Z]+)\s+(have)\b",
+        text,
+        re.IGNORECASE,
+    ):
+        subject = m.group(1)
+        verb = m.group(2)
+        replacement = "has"
+        if verb.isupper():
+            replacement = replacement.upper()
+        elif verb[0].isupper():
+            replacement = replacement.capitalize()
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "SINGULAR_DETERMINER_AGREEMENT",
+            "message": f"Singular subject '{subject}' requires 'has'.",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": m.group(0),
+            "replacements": [f"{subject} {replacement}"],
+            "severity": "critical"
+        })
+
+    # 4c. Common irregular verbs after an explicit "yesterday" time cue
+    past_tense_forms = {
+        "send": "sent", "go": "went", "write": "wrote", "take": "took",
+        "make": "made", "see": "saw", "get": "got", "come": "came",
+        "say": "said", "give": "gave", "do": "did", "have": "had",
+        "run": "ran", "eat": "ate", "buy": "bought", "bring": "brought",
+        "think": "thought", "meet": "met", "leave": "left", "find": "found",
+    }
+    past_verbs = "|".join(past_tense_forms)
+    for m in re.finditer(
+        rf"\byesterday\b\s*,?\s+(?:I|we|you|they|he|she|it)\s+({past_verbs})\b",
+        text,
+        re.IGNORECASE,
+    ):
+        verb = m.group(1)
+        replacement = past_tense_forms[verb.lower()]
+        if verb.isupper():
+            replacement = replacement.upper()
+        elif verb[0].isupper():
+            replacement = replacement.capitalize()
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "PAST_TENSE_AFTER_YESTERDAY",
+            "message": f"Use the past-tense form '{replacement}' after 'yesterday'.",
+            "offset": m.start(1),
+            "length": len(verb),
+            "original": verb,
+            "replacements": [replacement],
+            "severity": "critical"
+        })
+
     # 5. Missing apostrophe in common contractions (dont -> don't, cant -> can't, etc.)
     contractions_map = {
         r"\bdont\b": "don't", r"\bDont\b": "Don't",
@@ -666,6 +773,180 @@ def detect_grammar_issues(text: str) -> List[Dict[str, Any]]:
             "length": m.end() - m.start(),
             "original": orig,
             "replacements": [rep],
+            "severity": "suggestion"
+        })
+
+    # 17b. Add a comma after an initial dependent clause before the main clause
+    clause_subject_verb = re.compile(
+        rf"\b(?:I|we|you|he|she|it|they|this|that|these|those|the|a|an)\s+"
+        rf"(?:{_PUNCTUATION_FINITE_VERBS})\b|\bplease\s+"
+        rf"(?:{_PUNCTUATION_FINITE_VERBS})\b",
+        re.IGNORECASE,
+    )
+    initial_subordinator = re.compile(
+        r"^(?:when|although|before|after|because|if|while|unless|since|once|until|though)\b",
+        re.IGNORECASE,
+    )
+    nested_clause_marker = re.compile(
+        r"\b(?:and|or|but|that|which|who|because|although|when|before|after|while|if)\b",
+        re.IGNORECASE,
+    )
+    for sentence_match in re.finditer(r"[^.!?;\n]+", text):
+        raw_sentence = sentence_match.group(0)
+        leading_space = len(raw_sentence) - len(raw_sentence.lstrip())
+        sentence = raw_sentence.strip()
+        opener = initial_subordinator.match(sentence)
+        if not opener:
+            continue
+        after_opener = sentence[opener.end():]
+        if "," in after_opener:
+            continue
+        for clause_start in clause_subject_verb.finditer(after_opener):
+            dependent_clause = after_opener[:clause_start.start()]
+            if (
+                not _contains_punctuation_finite_verb(dependent_clause)
+                or nested_clause_marker.search(dependent_clause)
+            ):
+                continue
+            last_word = re.search(r"([\w'-]+)\s*$", dependent_clause)
+            if not last_word:
+                continue
+            original = last_word.group(1)
+            offset = (
+                sentence_match.start()
+                + leading_space
+                + opener.end()
+                + last_word.start(1)
+            )
+            issues.append({
+                "category": "Correctness",
+                "subcategory": "Punctuation",
+                "rule_id": "COMMA_AFTER_INTRODUCTORY_CLAUSE",
+                "message": "Use a comma after an introductory dependent clause.",
+                "offset": offset,
+                "length": len(original),
+                "original": original,
+                "replacements": [f"{original},"],
+                "severity": "suggestion"
+            })
+            break
+
+    # 17c. Remove commas placed after coordinating conjunctions before a verb
+    for m in re.finditer(
+        r"\b(?:and|but|or)(,)\s+(?:send|review|check|update|submit|share|attach|include)\b",
+        text,
+        re.IGNORECASE,
+    ):
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Punctuation",
+            "rule_id": "COMMA_AFTER_COORDINATING_CONJUNCTION",
+            "message": "Do not place a comma between a coordinating conjunction and its verb.",
+            "offset": m.start(1),
+            "length": 1,
+            "original": ",",
+            "replacements": [""],
+            "severity": "suggestion"
+        })
+
+    # 17d. Remove a comma separating a short subject from its predicate
+    subject_comma_pattern = re.compile(
+        r"\b(?:the|a|an)\s+[\w'-]+(?:\s+[\w'-]+){0,3}(,)\s+"
+        r"(?=(?:am|are|is|was|were|has|have|does|do|will|can|could|should|must)\b)",
+        re.IGNORECASE,
+    )
+    for m in subject_comma_pattern.finditer(text):
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Punctuation",
+            "rule_id": "COMMA_BETWEEN_SUBJECT_PREDICATE",
+            "message": "Do not separate a subject from its predicate with a comma.",
+            "offset": m.start(1),
+            "length": 1,
+            "original": ",",
+            "replacements": [""],
+            "severity": "suggestion"
+        })
+
+    # 17e. Replace a comma splice between two independent clauses with a semicolon
+    clause_subject = r"(?:I|we|you|he|she|it|they|this|that|these|those)"
+    for sentence_match in re.finditer(r"[^.!?;\n]+", text):
+        raw_sentence = sentence_match.group(0)
+        leading_space = len(raw_sentence) - len(raw_sentence.lstrip())
+        sentence = raw_sentence.strip()
+        if initial_subordinator.match(sentence):
+            continue
+        for splice in re.finditer(
+            rf",\s+{clause_subject}\s+(?:{_PUNCTUATION_FINITE_VERBS})\b",
+            sentence,
+            re.IGNORECASE,
+        ):
+            left_clause = sentence[:splice.start()].strip()
+            if (
+                len(re.findall(r"\b\w+\b", left_clause)) < 3
+                or not _contains_punctuation_finite_verb(left_clause)
+            ):
+                continue
+            offset = sentence_match.start() + leading_space + splice.start()
+            issues.append({
+                "category": "Correctness",
+                "subcategory": "Punctuation",
+                "rule_id": "COMMA_SPLICE",
+                "message": "Join independent clauses with a semicolon or a period, not a comma alone.",
+                "offset": offset,
+                "length": 1,
+                "original": ",",
+                "replacements": [";"],
+                "severity": "suggestion"
+            })
+
+    # 17f. Punctuate "however" when it connects two independent clauses
+    for m in re.finditer(
+        r"(?P<last_word>[\w'-]+)\s+(?P<however>however)\s+"
+        r"(?P<right_clause>[^.!?;,\n]+)",
+        text,
+        re.IGNORECASE,
+    ):
+        sentence_start = max(
+            text.rfind(".", 0, m.start()),
+            text.rfind("!", 0, m.start()),
+            text.rfind("?", 0, m.start()),
+            text.rfind("\n", 0, m.start()),
+        ) + 1
+        sentence_end_candidates = [
+            position
+            for position in (
+                text.find(".", m.end()),
+                text.find("!", m.end()),
+                text.find("?", m.end()),
+                text.find("\n", m.end()),
+            )
+            if position >= 0
+        ]
+        sentence_end = min(sentence_end_candidates) if sentence_end_candidates else len(text)
+        left_clause = text[sentence_start:m.start("last_word") + len(m.group("last_word"))]
+        right_clause = text[m.start("right_clause"):sentence_end]
+        if (
+            len(re.findall(r"\b\w+\b", left_clause)) < 3
+            or len(re.findall(r"\b\w+\b", right_clause)) < 3
+            or not _contains_punctuation_finite_verb(left_clause)
+            or not _contains_punctuation_finite_verb(right_clause)
+        ):
+            continue
+        last_word = m.group("last_word")
+        offset = m.start("last_word")
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Punctuation",
+            "rule_id": "HOWEVER_CLAUSE_PUNCTUATION",
+            "message": "Use a semicolon and a comma around 'however' when it joins independent clauses.",
+            "offset": offset,
+            "length": m.end("however") - offset,
+            "original": text[offset:m.end("however")],
+            "replacements": [
+                f"{last_word}; however,",
+                f"{last_word}. However,",
+            ],
             "severity": "suggestion"
         })
 

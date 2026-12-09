@@ -1,0 +1,373 @@
+(() => {
+  let timer = null;
+  let activeEl = null;
+  let currentData = null;
+  let host = null;
+  let shadow = null;
+  let badgeBtn = null;
+  let panel = null;
+  let overlay = null;
+  let panelOpen = false;
+
+  function ensureUI() {
+    if (host) return;
+    host = document.createElement("div");
+    host.id = "writeflow-ext-root";
+    host.style.cssText = "position:fixed;z-index:2147483647;top:0;left:0;pointer-events:none;";
+    shadow = host.attachShadow({ mode: "open" });
+    shadow.innerHTML = `
+      <style>
+        * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+        .badge {
+          position: fixed; pointer-events: auto; display: none;
+          align-items: center; gap: 5px; padding: 4px 10px;
+          border-radius: 9999px; border: 1px solid rgba(255,255,255,0.12);
+          background: #0f172a; color: #f8fafc; font-size: 12px; font-weight: 700;
+          box-shadow: 0 6px 18px rgba(0,0,0,0.45); cursor: pointer;
+        }
+        .badge .dot {
+          width: 16px; height: 16px; border-radius: 9999px;
+          display: inline-flex; align-items: center; justify-content: center;
+          font-size: 10px; font-weight: 800; color: #020617; background: #10b981;
+        }
+        .badge.has-issues .dot { background: #f43f5e; color: #fff; }
+        .panel {
+          position: fixed; pointer-events: auto; display: none;
+          width: 320px; max-height: 360px; overflow-y: auto;
+          background: #0f172a; color: #f1f5f9; border: 1px solid #334155;
+          border-radius: 14px; padding: 12px;
+          box-shadow: 0 14px 36px rgba(0,0,0,0.55);
+        }
+        .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+        .title { font-size: 12px; font-weight: 700; color: #10b981; }
+        .actions { display: flex; gap: 6px; align-items: center; }
+        .btn-fixall {
+          background: #10b981; color: #020617; border: 0; border-radius: 6px;
+          padding: 4px 8px; font-size: 11px; font-weight: 700; cursor: pointer;
+        }
+        .btn-close {
+          background: transparent; color: #94a3b8; border: 0; font-size: 15px; cursor: pointer;
+        }
+        .card {
+          background: #020617; border: 1px solid #1e293b; border-radius: 10px;
+          padding: 8px 10px; margin-bottom: 8px;
+        }
+        .cat {
+          display: inline-block; font-size: 10px; font-weight: 700;
+          padding: 1px 6px; border-radius: 9999px; margin-bottom: 4px;
+          background: rgba(244,63,94,0.2); color: #fda4af;
+        }
+        .cat.Clarity { background: rgba(56,189,248,0.2); color: #7dd3fc; }
+        .cat.Style { background: rgba(245,158,11,0.2); color: #fcd34d; }
+        .msg { font-size: 11.5px; color: #cbd5e1; margin: 4px 0 6px; line-height: 1.4; }
+        .rep-btn {
+          background: rgba(16,185,129,0.18); color: #6ee7b7;
+          border: 1px solid rgba(16,185,129,0.45); border-radius: 6px;
+          padding: 3px 8px; font-size: 11px; font-weight: 600; cursor: pointer;
+          margin-right: 4px; margin-bottom: 2px;
+        }
+        .rep-btn:hover { background: rgba(16,185,129,0.3); }
+        .empty { font-size: 12px; color: #94a3b8; padding: 6px 0; }
+        .overlay {
+          position: fixed; pointer-events: none; display: none;
+          overflow: hidden; white-space: pre-wrap; word-wrap: break-word;
+          color: transparent; background: transparent;
+        }
+        .mk { color: transparent; border-radius: 2px; }
+        .mk-Spelling, .mk-Correctness { border-bottom: 2px wavy #f43f5e; background: rgba(244,63,94,0.12); }
+        .mk-Clarity { border-bottom: 2px wavy #38bdf8; background: rgba(56,189,248,0.12); }
+        .mk-Style { border-bottom: 2px wavy #f59e0b; background: rgba(245,158,11,0.12); }
+      </style>
+      <div class="overlay"></div>
+      <button class="badge" type="button"><span class="dot">W</span><span class="lbl">✓</span></button>
+      <div class="panel"></div>
+    `;
+    document.documentElement.appendChild(host);
+    overlay = shadow.querySelector(".overlay");
+    badgeBtn = shadow.querySelector(".badge");
+    panel = shadow.querySelector(".panel");
+
+    badgeBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      panelOpen = !panelOpen;
+      renderPanel();
+    });
+  }
+
+  function getElText(el) {
+    if (!el) return "";
+    return el.isContentEditable ? (el.innerText || "") : (el.value || "");
+  }
+
+  function setElText(el, text) {
+    if (!el) return;
+    if (el.isContentEditable) {
+      el.innerText = text;
+    } else {
+      el.value = text;
+    }
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+
+  function isEditable(el) {
+    if (!el) return false;
+    if (el.isContentEditable) return true;
+    if (el.tagName === "TEXTAREA") return true;
+    if (el.tagName === "INPUT" && /^(text|search|email|url)$/i.test(el.type || "text")) return true;
+    return false;
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function renderInlineUnderlines() {
+    if (!overlay || !activeEl || activeEl.tagName !== "TEXTAREA") {
+      if (overlay) overlay.style.display = "none";
+      return;
+    }
+    const issues = currentData?.issues || [];
+    const rect = activeEl.getBoundingClientRect();
+    if (!issues.length || rect.width === 0 || rect.height === 0) {
+      overlay.style.display = "none";
+      return;
+    }
+    const cs = window.getComputedStyle(activeEl);
+    overlay.style.top = `${rect.top}px`;
+    overlay.style.left = `${rect.left}px`;
+    overlay.style.width = `${rect.width}px`;
+    overlay.style.height = `${rect.height}px`;
+    overlay.style.padding = cs.padding;
+    overlay.style.font = cs.font;
+    overlay.style.lineHeight = cs.lineHeight;
+    overlay.style.letterSpacing = cs.letterSpacing;
+    overlay.style.borderRadius = cs.borderRadius;
+
+    const text = activeEl.value || "";
+    const sorted = [...issues].filter((i) => i.length > 0).sort((a, b) => a.offset - b.offset);
+    let html = "";
+    let cursor = 0;
+    for (const iss of sorted) {
+      const start = Math.max(cursor, iss.offset);
+      const end = Math.min(text.length, iss.offset + iss.length);
+      if (start >= end) continue;
+      html += escapeHtml(text.slice(cursor, start));
+      html += `<span class="mk mk-${iss.category || "Correctness"}">${escapeHtml(text.slice(start, end))}</span>`;
+      cursor = end;
+    }
+    html += escapeHtml(text.slice(cursor));
+    overlay.innerHTML = html;
+    overlay.scrollTop = activeEl.scrollTop;
+    overlay.scrollLeft = activeEl.scrollLeft;
+    overlay.style.display = "block";
+  }
+
+  function positionUI() {
+    if (!activeEl || !badgeBtn) return;
+    renderInlineUnderlines();
+    const rect = activeEl.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) {
+      badgeBtn.style.display = "none";
+      panel.style.display = "none";
+      return;
+    }
+    const top = Math.min(window.innerHeight - 36, Math.max(8, rect.bottom - 30));
+    const left = Math.min(window.innerWidth - 78, Math.max(8, rect.right - 72));
+    badgeBtn.style.top = `${top}px`;
+    badgeBtn.style.left = `${left}px`;
+    badgeBtn.style.display = "inline-flex";
+
+    if (panelOpen) {
+      const pTop = rect.top > 260 ? Math.max(8, rect.top - 260) : Math.min(window.innerHeight - 280, rect.bottom + 8);
+      const pLeft = Math.min(window.innerWidth - 332, Math.max(8, rect.right - 320));
+      panel.style.top = `${pTop}px`;
+      panel.style.left = `${pLeft}px`;
+      panel.style.display = "block";
+    } else {
+      panel.style.display = "none";
+    }
+  }
+
+  function applyIssue(issue, rep) {
+    if (!activeEl) return;
+    const text = getElText(activeEl);
+    const start = issue.offset;
+    const end = start + issue.length;
+    if (start < 0 || end > text.length) return;
+    const origSlice = text.slice(start, end);
+    const updated = text.slice(0, start) + rep + text.slice(end);
+    setElText(activeEl, updated);
+    if (currentData?.log_id) {
+      chrome.runtime.sendMessage({ type: "FEEDBACK", log_id: currentData.log_id, accepted: true });
+    } else {
+      chrome.runtime.sendMessage({ type: "LEARN", original: origSlice, corrected: rep });
+    }
+    panelOpen = false;
+    scheduleCheck(activeEl);
+  }
+
+  function applyAll() {
+    if (!activeEl || !currentData) return;
+    const issues = currentData.issues || [];
+    const origText = getElText(activeEl);
+    let updated = origText;
+    let lastStart = Infinity;
+    const sorted = [...issues]
+      .filter((i) => i.replacements && i.replacements.length)
+      .sort((a, b) => b.offset - a.offset);
+    if (sorted.length) {
+      for (const iss of sorted) {
+        const s = iss.offset;
+        const e = s + iss.length;
+        if (s >= 0 && e <= updated.length && e <= lastStart) {
+          updated = updated.slice(0, s) + iss.replacements[0] + updated.slice(e);
+          lastStart = s;
+        }
+      }
+    } else if (currentData.corrected) {
+      updated = currentData.corrected;
+    }
+    setElText(activeEl, updated);
+    if (currentData.log_id) {
+      chrome.runtime.sendMessage({ type: "FEEDBACK", log_id: currentData.log_id, accepted: true });
+    } else if (updated !== origText) {
+      chrome.runtime.sendMessage({ type: "LEARN", original: origText, corrected: updated });
+    }
+    panelOpen = false;
+    scheduleCheck(activeEl);
+  }
+
+  function renderPanel() {
+    if (!panel || !currentData) return;
+    const issues = currentData.issues || [];
+    const fixableCount = issues.filter((i) => i.replacements && i.replacements.length).length;
+
+    panel.innerHTML = "";
+    const head = document.createElement("div");
+    head.className = "head";
+    const title = document.createElement("span");
+    title.className = "title";
+    title.textContent = issues.length ? `WriteFlow • ${issues.length} suggestion${issues.length === 1 ? "" : "s"}` : "WriteFlow • Looking good";
+    head.appendChild(title);
+
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    const aiBtn = document.createElement("button");
+    aiBtn.className = "btn-fixall";
+    aiBtn.style.background = "#38bdf8";
+    aiBtn.type = "button";
+    aiBtn.textContent = "✨ AI Rewrite";
+    aiBtn.onclick = () => {
+      if (!activeEl) return;
+      aiBtn.disabled = true;
+      aiBtn.textContent = "Rewriting...";
+      const text = getElText(activeEl).trim();
+      chrome.runtime.sendMessage({ type: "CHECK_TEXT", text, fast: false }, (resp) => {
+        aiBtn.disabled = false;
+        aiBtn.textContent = "✨ AI Rewrite";
+        if (resp && resp.data && resp.data.corrected) {
+          setElText(activeEl, resp.data.corrected);
+          if (resp.data.log_id) {
+            chrome.runtime.sendMessage({ type: "FEEDBACK", log_id: resp.data.log_id, accepted: true });
+          }
+          panelOpen = false;
+          scheduleCheck(activeEl);
+        }
+      });
+    };
+    actions.appendChild(aiBtn);
+    if (fixableCount > 0 || (currentData.corrected && currentData.corrected.trim() !== getElText(activeEl).trim())) {
+      const fixAll = document.createElement("button");
+      fixAll.className = "btn-fixall";
+      fixAll.type = "button";
+      fixAll.textContent = fixableCount > 0 ? `Fix All (${fixableCount})` : "Apply Fix";
+      fixAll.onclick = applyAll;
+      actions.appendChild(fixAll);
+    }
+    const closeBtn = document.createElement("button");
+    closeBtn.className = "btn-close";
+    closeBtn.type = "button";
+    closeBtn.textContent = "×";
+    closeBtn.onclick = () => {
+      panelOpen = false;
+      positionUI();
+    };
+    actions.appendChild(closeBtn);
+    head.appendChild(actions);
+    panel.appendChild(head);
+
+    if (!issues.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "No grammar or spelling issues detected.";
+      panel.appendChild(empty);
+    } else {
+      issues.forEach((iss) => {
+        const card = document.createElement("div");
+        card.className = "card";
+        const cat = document.createElement("span");
+        cat.className = `cat ${iss.category || "Correctness"}`;
+        cat.textContent = iss.category || "Correctness";
+        card.appendChild(cat);
+
+        const msg = document.createElement("div");
+        msg.className = "msg";
+        msg.textContent = iss.message;
+        card.appendChild(msg);
+
+        (iss.replacements || []).forEach((rep) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "rep-btn";
+          b.textContent = rep === "" ? "Remove" : rep;
+          b.onclick = () => applyIssue(iss, rep);
+          card.appendChild(b);
+        });
+        panel.appendChild(card);
+      });
+    }
+    positionUI();
+  }
+
+  function scheduleCheck(el) {
+    clearTimeout(timer);
+    const text = getElText(el).trim();
+    if (text.length < 6) {
+      if (badgeBtn) badgeBtn.style.display = "none";
+      if (panel) panel.style.display = "none";
+      return;
+    }
+    timer = setTimeout(() => {
+      chrome.runtime.sendMessage({ type: "CHECK_TEXT", text, mode: "fluent", fast: true }, (resp) => {
+        if (!resp || resp.error || !resp.data) return;
+        ensureUI();
+        currentData = resp.data;
+        const count = (currentData.issues || []).length;
+        badgeBtn.classList.toggle("has-issues", count > 0);
+        shadow.querySelector(".dot").textContent = count > 0 ? String(count) : "✓";
+        shadow.querySelector(".lbl").textContent = count > 0 ? "Fix" : "OK";
+        positionUI();
+        if (panelOpen) renderPanel();
+      });
+    }, 650);
+  }
+
+  document.addEventListener("input", (e) => {
+    const el = e.target;
+    if (!isEditable(el)) return;
+    activeEl = el;
+    scheduleCheck(el);
+  }, true);
+
+  document.addEventListener("focusin", (e) => {
+    if (isEditable(e.target)) {
+      activeEl = e.target;
+      panelOpen = false;
+      if (getElText(activeEl).trim().length >= 6) scheduleCheck(activeEl);
+    }
+  }, true);
+
+  window.addEventListener("scroll", positionUI, true);
+  window.addEventListener("resize", positionUI);
+})();

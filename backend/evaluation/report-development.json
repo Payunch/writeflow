@@ -1,0 +1,130 @@
+{
+  "benchmark": "writeflow-general-english-starter",
+  "label_status": "synthetic_draft_needs_human_review",
+  "split": "development",
+  "note": "Starter results are diagnostic only. The current engine may fall back when the configured provider is unavailable; this runner cannot distinguish provider results from fallback results.",
+  "case_count": 16,
+  "word_count": 109,
+  "true_positives": 6,
+  "false_positives": 6,
+  "false_negatives": 4,
+  "precision": 0.5,
+  "recall": 0.6,
+  "false_positives_per_1000_words": 55.05,
+  "latency_p50_ms": 992.93,
+  "latency_p95_ms": 1723.54,
+  "cases": [
+    {
+      "id": "dev-001",
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 1,
+      "latency_ms": 1723.54
+    },
+    {
+      "id": "dev-002",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 990.04
+    },
+    {
+      "id": "dev-003",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 999.65
+    },
+    {
+      "id": "dev-004",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 992.93
+    },
+    {
+      "id": "dev-005",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 965.24
+    },
+    {
+      "id": "dev-006",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 987.2
+    },
+    {
+      "id": "dev-007",
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 1,
+      "latency_ms": 937.45
+    },
+    {
+      "id": "dev-008",
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 1,
+      "latency_ms": 998.56
+    },
+    {
+      "id": "dev-009",
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 1,
+      "latency_ms": 944.8
+    },
+    {
+      "id": "dev-010",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1024.85
+    },
+    {
+      "id": "dev-011",
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 0,
+      "latency_ms": 1082.15
+    },
+    {
+      "id": "dev-012",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 931.32
+    },
+    {
+      "id": "dev-013",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1007.79
+    },
+    {
+      "id": "dev-014",
+      "true_positives": 0,
+      "false_positives": 1,
+      "false_negatives": 0,
+      "latency_ms": 1070.92
+    },
+    {
+      "id": "dev-015",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1025.91
+    },
+    {
+      "id": "dev-016",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 978.63
+    }
+  ]
+}
