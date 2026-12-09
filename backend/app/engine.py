@@ -37,7 +37,10 @@ TECH_WHITELIST = {
     "github", "gitlab", "vscode", "docker", "kubernetes", "k8s", "ubuntu", "debian",
     "python", "rust", "golang", "typescript", "javascript", "google", "firefox", "chrome",
     "sqlalchemy", "writeflow", "repo", "repos", "sslip", "nginx", "pm2", "apk", "exe",
+    "onboarding", "roadmap", "app", "admin", "checksum", "webinar",
 }
+
+POSSESSIVE_RULE_VERB_EXCEPTIONS = {"answers"}
 
 BRITISH_ENGLISH_WORDS = {
     "colour", "colours", "colourful", "coloured", "colouring",
@@ -143,6 +146,14 @@ async def check_with_languagetool(
                     length = m.get("length", 0)
                     category = _normalize_category(raw_cat, rule_id)
                     original = text[offset:offset + length]
+                    if rule_id == "DOUBLE_HYPHEN" and original.casefold() == "double check":
+                        # The verb phrase is acceptable without a hyphen.
+                        continue
+                    if (
+                        rule_id == "POSSESSIVE_APOSTROPHE"
+                        and original.casefold() in POSSESSIVE_RULE_VERB_EXCEPTIONS
+                    ):
+                        continue
                     if (
                         lang == "en-GB"
                         and rule_id.startswith("OXFORD_SPELLING_Z_NOT_S")

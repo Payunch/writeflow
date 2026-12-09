@@ -83,6 +83,12 @@ def _normalized(value: str) -> str:
     return " ".join(value.casefold().split())
 
 
+def _apply_replacement(text: str, start: int, end: int, replacement: str) -> str | None:
+    if start < 0 or end < start or end > len(text):
+        return None
+    return text[:start] + replacement + text[end:]
+
+
 def _overlap_ratio(expected_start: int, expected_end: int, prediction: dict[str, Any]) -> float:
     predicted_start = prediction.get("offset", 0)
     predicted_end = predicted_start + prediction.get("length", 0)
@@ -102,6 +108,17 @@ def score_case(case: dict[str, Any], predictions: list[dict[str, Any]]) -> dict[
                     "start": start,
                     "end": start + len(suggestion["original"]),
                     "acceptable": {_normalized(item) for item in suggestion["replacements"]},
+                    "acceptable_outputs": {
+                        _normalized(
+                            _apply_replacement(
+                                case["text"],
+                                start,
+                                start + len(suggestion["original"]),
+                                replacement,
+                            )
+                        )
+                        for replacement in suggestion["replacements"]
+                    },
                     "allow_empty_replacements": suggestion.get(
                         "allow_empty_replacements",
                         False,
@@ -129,7 +146,27 @@ def score_case(case: dict[str, Any], predictions: list[dict[str, Any]]) -> dict[
                     predictions[index],
                 )
                 if ratio >= SPAN_OVERLAP_THRESHOLD:
-                    valid_replacement = bool(alternative["acceptable"].intersection(replacements))
+                    predicted_start = predictions[index].get("offset", 0)
+                    predicted_end = predicted_start + predictions[index].get("length", 0)
+                    predicted_outputs = {
+                        _normalized(output)
+                        for replacement in (predictions[index].get("replacements") or [])
+                        if (
+                            output := _apply_replacement(
+                                case["text"],
+                                predicted_start,
+                                predicted_end,
+                                replacement,
+                            )
+                        )
+                        is not None
+                    }
+                    valid_replacement = bool(
+                        alternative["acceptable"].intersection(replacements)
+                        or alternative["acceptable_outputs"].intersection(
+                            predicted_outputs
+                        )
+                    )
                     if alternative["allow_empty_replacements"] and not replacements:
                         valid_replacement = True
                     candidates.append((index, ratio, valid_replacement))
@@ -162,6 +199,15 @@ def _percentile(values: list[float], percentile: float) -> float | None:
     ordered = sorted(values)
     index = max(0, math.ceil(percentile * len(ordered)) - 1)
     return round(ordered[index], 2)
+
+
+def summarize_label_status(cases: list[dict[str, Any]]) -> dict[str, Any]:
+    counts = Counter(case.get("label_status", "unspecified") for case in cases)
+    status = next(iter(counts)) if len(counts) == 1 else "mixed"
+    return {
+        "label_status": status,
+        "label_status_counts": dict(sorted(counts.items())),
+    }
 
 
 def summarize(
@@ -349,12 +395,13 @@ async def main() -> int:
         return 2
 
     report = {
-        "benchmark": "writeflow-general-english-starter",
-        "label_status": "synthetic_draft_needs_human_review",
+        "benchmark": "writeflow-general-english",
+        **summarize_label_status(cases),
         "split": args.split,
         "note": (
-            "Starter results are diagnostic only. Provider status is reported per case; "
-            "results from failed provider requests are local-fallback results."
+            "Development results are diagnostic only; use a fresh, human-reviewed holdout "
+            "after tuning is complete. Provider status is reported per case; results from "
+            "failed provider requests are local-fallback results."
         ),
         **summarize(
             cases,

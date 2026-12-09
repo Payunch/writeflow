@@ -1,7 +1,12 @@
 import unittest
 from pathlib import Path
 
-from scripts.evaluate_quality import load_cases, score_case, summarize
+from scripts.evaluate_quality import (
+    load_cases,
+    score_case,
+    summarize,
+    summarize_label_status,
+)
 
 
 class TestQualityEvaluation(unittest.TestCase):
@@ -40,6 +45,65 @@ class TestQualityEvaluation(unittest.TestCase):
             score_case(case, predictions),
             {"true_positives": 1, "false_positives": 0, "false_negatives": 0},
         )
+
+    def test_partial_span_replacement_can_match_equivalent_full_sentence(self):
+        cases_and_predictions = [
+            (
+                {
+                    "text": "The user must to enter a password.",
+                    "expected_issues": [
+                        {
+                            "acceptable_suggestions": [
+                                {
+                                    "original": "must to enter",
+                                    "replacements": ["must enter"],
+                                }
+                            ]
+                        }
+                    ],
+                },
+                [
+                    {
+                        "offset": 9,
+                        "length": len("must to"),
+                        "replacements": ["must"],
+                    }
+                ],
+            ),
+            (
+                {
+                    "text": "Every participant have a separate number.",
+                    "expected_issues": [
+                        {
+                            "acceptable_suggestions": [
+                                {
+                                    "original": "participant have",
+                                    "replacements": ["participant has"],
+                                }
+                            ]
+                        }
+                    ],
+                },
+                [
+                    {
+                        "offset": 0,
+                        "length": len("Every participant have"),
+                        "replacements": ["Every participant has"],
+                    }
+                ],
+            ),
+        ]
+
+        for case, predictions in cases_and_predictions:
+            with self.subTest(text=case["text"]):
+                self.assertEqual(
+                    score_case(case, predictions),
+                    {
+                        "true_positives": 1,
+                        "false_positives": 0,
+                        "false_negatives": 0,
+                    },
+                )
 
     def test_wrong_replacement_counts_as_fp_and_fn(self):
         case = {
@@ -94,6 +158,22 @@ class TestQualityEvaluation(unittest.TestCase):
         self.assertEqual(sum(case["split"] == "development" for case in cases), 100)
         self.assertEqual(sum(case["split"] == "holdout" for case in cases), 4)
         self.assertEqual({case["split"] for case in cases}, {"development", "holdout"})
+
+    def test_report_label_status_reflects_cases_and_mixed_statuses(self):
+        reviewed = summarize_label_status(
+            [{"label_status": "reviewed"}, {"label_status": "reviewed"}]
+        )
+        self.assertEqual(reviewed["label_status"], "reviewed")
+        self.assertEqual(reviewed["label_status_counts"], {"reviewed": 2})
+
+        mixed = summarize_label_status(
+            [{"label_status": "reviewed"}, {"label_status": "draft"}]
+        )
+        self.assertEqual(mixed["label_status"], "mixed")
+        self.assertEqual(
+            mixed["label_status_counts"],
+            {"draft": 1, "reviewed": 1},
+        )
 
     def test_summary_handles_perfect_scores_and_latency(self):
         case = {

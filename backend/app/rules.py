@@ -1,9 +1,8 @@
 
 """
-Grammarly-Style Clarity, Tone, Conciseness, and Passive Voice Rule Engine.
+Grammarly-Style Clarity, Tone, and Conciseness Rule Engine.
 Implements the advanced stylistic checks that make Grammarly feel premium:
 - Redundancy and wordiness elimination
-- Passive voice detection and active voice transformation
 - Weak hedges and confidence booster
 - Formal vs Casual tone detection
 - Cliche and overused word detection
@@ -16,7 +15,10 @@ _PUNCTUATION_FINITE_VERBS = (
     "should|must|might|may|send|sends|sent|check|checks|checked|review|"
     "reviews|reviewed|publish|publishes|published|end|ends|ended|cover|"
     "covers|covered|include|includes|included|need|needs|update|updates|"
-    "updated|submit|submits|submitted|share|shares|shared|meet|meets|met"
+    "updated|submit|submits|submitted|share|shares|shared|meet|meets|met|"
+    "restart|restarts|restarted|succeed|succeeds|succeeded|finish|finishes|"
+    "finished|notify|notifies|notified|close|closes|closed|attach|attaches|attached|"
+    "deploy|deploys|deployed|show|shows|showed|run|runs|ran|save|saves|saved"
 )
 _PUNCTUATION_FINITE_VERB_RE = re.compile(
     rf"\b(?:{_PUNCTUATION_FINITE_VERBS})\b",
@@ -56,6 +58,9 @@ WORDINESS_MAP = {
     r"\bin connection with\b": ("about", "Wordy phrase. Use 'about'."),
     r"\bpoint in time\b": ("moment", "Wordiness. Use 'moment' or 'time'."),
     r"\bperiod of time\b": ("period", "Redundancy. 'Period' implies time."),
+    r"\bmade an assessment of\b": ("assessed", "Nominalization. Use the direct verb 'assessed'."),
+    r"\bprovides an indication of\b": ("indicates", "Wordiness. Use the direct verb 'indicates'."),
+    r"\bconduct a review of\b": ("review", "Nominalization. Use the direct verb 'review'."),
 }
 
 # Hedges that dilute confidence
@@ -70,62 +75,6 @@ HEDGE_MAP = {
     r"\bjust wanted to\b": ("wanted to", "Subservient tone: Remove 'just' to sound more professional."),
     r"\bi was wondering if\b": ("could we", "Excessive politeness hedge: Be direct."),
 }
-
-# Irregular past participles for passive voice detection
-PAST_PARTICIPLES = {
-    "been", "done", "seen", "made", "taken", "given", "written", "broken",
-    "chosen", "driven", "eaten", "fallen", "forgotten", "known", "spoken",
-    "stolen", "thrown", "built", "caught", "felt", "found", "heard", "held",
-    "kept", "left", "lost", "met", "paid", "run", "said", "sent", "set",
-    "spent", "told", "won", "brought", "thought", "bought", "taught", "caught",
-    "created", "implemented", "executed", "developed", "tested", "designed",
-    "analyzed", "verified", "identified", "discovered", "resolved", "approved"
-}
-
-BE_VERBS = {"am", "is", "are", "was", "were", "be", "being", "been"}
-
-def detect_passive_voice(text: str) -> List[Dict[str, Any]]:
-    """Detect passive voice constructs (be-verb + past participle)."""
-    issues = []
-    # Tokenize words with spans
-    pattern = re.compile(r"\b[A-Za-z]+(?:'[A-Za-z]+)?\b")
-    tokens = list(pattern.finditer(text))
-
-    for i in range(len(tokens) - 1):
-        w1 = tokens[i].group(0).lower()
-        w2 = tokens[i+1].group(0).lower()
-
-        # Check for be + past participle (or be + ed-ending)
-        if w1 in BE_VERBS:
-            is_participle = (w2 in PAST_PARTICIPLES) or (w2.endswith("ed") and len(w2) > 4)
-            if is_participle:
-                start = tokens[i].start()
-                end = tokens[i+1].end()
-                matched_text = text[start:end]
-                
-                # Check if there is an explicit agent 'by ...'
-                agent = ""
-                if i + 3 < len(tokens) and tokens[i+2].group(0).lower() == "by":
-                    agent = tokens[i+3].group(0)
-
-                msg = (
-                    f"Passive voice: '{matched_text}' weakens agency. "
-                    + (f"Consider flipping to active voice: '{agent} {w2}...'." if agent else "Consider rewriting in active voice.")
-                )
-
-                issues.append({
-                    "category": "Clarity",
-                    "subcategory": "Passive Voice",
-                    "rule_id": "STYLE_PASSIVE_VOICE",
-                    "message": msg,
-                    "offset": start,
-                    "length": end - start,
-                    "original": matched_text,
-                    "replacements": [],
-                    "severity": "suggestion"
-                })
-
-    return issues
 
 def detect_style_issues(text: str) -> List[Dict[str, Any]]:
     """Detect wordiness, redundancies, and confidence hedges."""
@@ -171,9 +120,6 @@ def detect_style_issues(text: str) -> List[Dict[str, Any]]:
                 "replacements": [rep] if not rep.startswith("Remove") else [""],
                 "severity": "suggestion"
             })
-
-    # 3. Passive Voice
-    issues.extend(detect_passive_voice(text))
 
     return issues
 
@@ -264,6 +210,132 @@ def detect_grammar_issues(text: str) -> List[Dict[str, Any]]:
             "message": f"Did you mean '{rep}'?",
             "offset": m.start(), "length": m.end() - m.start(),
             "original": m.group(0), "replacements": [rep], "severity": "critical"
+        })
+
+    embedded_question_past = {
+        "go": "went",
+        "return": "returned",
+        "finish": "finished",
+        "arrive": "arrived",
+        "start": "started",
+        "change": "changed",
+        "fail": "failed",
+        "work": "worked",
+        "happen": "happened",
+        "come": "came",
+        "make": "made",
+        "say": "said",
+        "send": "sent",
+        "leave": "left",
+    }
+    embedded_question_verbs = "|".join(embedded_question_past)
+    for m in re.finditer(
+        rf"\b(?:ask(?:ed)?|wonder(?:ed)?|know|knew|explain(?:ed)?|"
+        rf"check(?:ed)?|confirm(?:ed)?|remember(?:ed)?)\s+"
+        rf"(?P<question>what|where|when|why|how)\s+did\s+"
+        rf"(?P<subject>(?:(?:the|a|an|this|that|my|our|their|his|her)\s+"
+        rf"[a-zA-Z'-]+)|I|we|you|they|he|she|it)\s+"
+        rf"(?P<verb>{embedded_question_verbs})\b",
+        text,
+        re.IGNORECASE,
+    ):
+        question = m.group("question")
+        if question[0].isupper():
+            question = question.capitalize()
+        replacement = (
+            f"{question} {m.group('subject')} "
+            f"{embedded_question_past[m.group('verb').lower()]}"
+        )
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "INDIRECT_QUESTION_WORD_ORDER",
+            "message": "Use statement word order in an indirect question.",
+            "offset": m.start("question"),
+            "length": m.end() - m.start("question"),
+            "original": m.group("question") + text[m.end("question"):m.end()],
+            "replacements": [replacement],
+            "severity": "critical"
+        })
+
+    # 0d. Conservative recall rules: agreement, articles, comparatives, homophones
+    for m in re.finditer(r"\b(?:Each|One)\s+of\s+the\s+[a-z]+\s+(are|were)\b", text, re.IGNORECASE):
+        verb = m.group(1)
+        rep = "is" if verb.lower() == "are" else "was"
+        issues.append({
+            "category": "Correctness", "subcategory": "Grammar", "rule_id": "EACH_ONE_AGREEMENT",
+            "message": f"Use singular '{rep}' after 'Each/One of the ...'.",
+            "offset": m.start(1), "length": len(verb),
+            "original": verb, "replacements": [rep], "severity": "critical"
+        })
+    for m in re.finditer(r"\bThe\s+list\s+of\s+(?:[a-z]+\s+){1,3}(are)\b", text, re.IGNORECASE):
+        verb = m.group(1)
+        issues.append({
+            "category": "Correctness", "subcategory": "Grammar", "rule_id": "LIST_OF_AGREEMENT",
+            "message": "Use singular 'is' with 'The list of ...'.",
+            "offset": m.start(1), "length": len(verb),
+            "original": verb, "replacements": ["is"], "severity": "critical"
+        })
+    for m in re.finditer(r"\b(a)\s+(hour|honest|honor)\b", text, re.IGNORECASE):
+        rep = ("An " if m.group(1) == "A" else "an ") + m.group(2)
+        issues.append({
+            "category": "Correctness", "subcategory": "Grammar", "rule_id": "ARTICLE_SILENT_H",
+            "message": f"Use '{rep}'.",
+            "offset": m.start(), "length": m.end() - m.start(),
+            "original": m.group(0), "replacements": [rep], "severity": "critical"
+        })
+    for m in re.finditer(r"\b(an)\s+(university|user|unique|unit)\b", text, re.IGNORECASE):
+        rep = ("A " if m.group(1) == "An" else "a ") + m.group(2)
+        issues.append({
+            "category": "Correctness", "subcategory": "Grammar", "rule_id": "ARTICLE_CONSONANT_U",
+            "message": f"Use '{rep}'.",
+            "offset": m.start(), "length": m.end() - m.start(),
+            "original": m.group(0), "replacements": [rep], "severity": "critical"
+        })
+    for m in re.finditer(r"\b(?:better|faster|easier|harder|cheaper|simpler|stronger|more|less)\s+(then)\b", text, re.IGNORECASE):
+        issues.append({
+            "category": "Correctness", "subcategory": "Grammar", "rule_id": "COMPARATIVE_THEN_THAN",
+            "message": "Use 'than' for comparisons.",
+            "offset": m.start(1), "length": len(m.group(1)),
+            "original": m.group(1), "replacements": ["than"], "severity": "critical"
+        })
+    for m in re.finditer(r"\b(?:might|will|could|would|may|can|don't|didn't)\s+(loose)\b", text, re.IGNORECASE):
+        issues.append({
+            "category": "Correctness", "subcategory": "Grammar", "rule_id": "LOOSE_LOSE",
+            "message": "Did you mean 'lose'?",
+            "offset": m.start(1), "length": len(m.group(1)),
+            "original": m.group(1), "replacements": ["lose"], "severity": "critical"
+        })
+    for m in re.finditer(r"\b(?:will|would|could|should|may|might|can)\s+(effect)\b", text, re.IGNORECASE):
+        issues.append({
+            "category": "Correctness", "subcategory": "Grammar", "rule_id": "MODAL_EFFECT_AFFECT",
+            "message": "Use the verb 'affect' here.",
+            "offset": m.start(1), "length": len(m.group(1)),
+            "original": m.group(1), "replacements": ["affect"], "severity": "critical"
+        })
+    for m in re.finditer(r"\b(Your)\s+welcome\b", text, re.IGNORECASE):
+        rep = "You're" if m.group(1)[0].isupper() else "you're"
+        issues.append({
+            "category": "Correctness", "subcategory": "Grammar", "rule_id": "YOUR_WELCOME",
+            "message": f"Use '{rep}' (you are).",
+            "offset": m.start(1), "length": len(m.group(1)),
+            "original": m.group(1), "replacements": [rep], "severity": "critical"
+        })
+    for m in re.finditer(r"\b(Their)\s+is\b", text, re.IGNORECASE):
+        rep = "There" if m.group(1)[0].isupper() else "there"
+        issues.append({
+            "category": "Correctness", "subcategory": "Grammar", "rule_id": "THEIR_IS",
+            "message": f"Use '{rep} is'.",
+            "offset": m.start(1), "length": len(m.group(1)),
+            "original": m.group(1), "replacements": [rep], "severity": "critical"
+        })
+    for m in re.finditer(r"\b(Its)\s+(?:important|clear|possible|likely|easy|hard|necessary)\b", text, re.IGNORECASE):
+        rep = "It's" if m.group(1)[0].isupper() else "it's"
+        issues.append({
+            "category": "Correctness", "subcategory": "Punctuation", "rule_id": "ITS_ITS_ADJ",
+            "message": f"Use '{rep}' (it is).",
+            "offset": m.start(1), "length": len(m.group(1)),
+            "original": m.group(1), "replacements": [rep], "severity": "critical"
         })
 
     # 1. Colloquial OK: oKey, okey, o.k., oK -> Okay / OK, and "Ok lets" -> "Okay, let's"
@@ -387,7 +459,8 @@ def detect_grammar_issues(text: str) -> List[Dict[str, Any]]:
         "was": "were",
     }
     plural_subjects = (
-        "results|options|reports|changes|files|issues|suggestions|documents"
+        "results|options|reports|changes|files|issues|suggestions|documents|"
+        "samples|tickets|members|applications|applicants|devices|transactions"
     )
     for m in re.finditer(
         rf"\b({plural_subjects})\s+({'|'.join(plural_subject_fixes)})\b",
@@ -436,6 +509,44 @@ def detect_grammar_issues(text: str) -> List[Dict[str, Any]]:
             "severity": "critical"
         })
 
+    for m in re.finditer(
+        r"\bThe\s+number\s+of\s+(?:[\w'-]+\s+){1,3}(are|were|have|do)\b",
+        text,
+        re.IGNORECASE,
+    ):
+        verb = m.group(1).lower()
+        replacement = {"are": "is", "were": "was", "have": "has", "do": "does"}[verb]
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "THE_NUMBER_AGREEMENT",
+            "message": f"Use singular '{replacement}' with 'the number of'.",
+            "offset": m.start(1),
+            "length": len(m.group(1)),
+            "original": m.group(1),
+            "replacements": [replacement],
+            "severity": "critical"
+        })
+
+    for m in re.finditer(
+        r"\b((?:this|that|a|an)\s+[a-zA-Z]+)\s+(don't)\b",
+        text,
+        re.IGNORECASE,
+    ):
+        subject, verb = m.groups()
+        replacement = "DOESN'T" if verb.isupper() else "Doesn't" if verb[0].isupper() else "doesn't"
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Grammar",
+            "rule_id": "SINGULAR_SUBJECT_DONT",
+            "message": f"Use '{replacement}' with the singular subject '{subject}'.",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": m.group(0),
+            "replacements": [f"{subject} {replacement}"],
+            "severity": "critical"
+        })
+
     # 4c. Common irregular verbs after an explicit "yesterday" time cue
     past_tense_forms = {
         "send": "sent", "go": "went", "write": "wrote", "take": "took",
@@ -443,6 +554,7 @@ def detect_grammar_issues(text: str) -> List[Dict[str, Any]]:
         "say": "said", "give": "gave", "do": "did", "have": "had",
         "run": "ran", "eat": "ate", "buy": "bought", "bring": "brought",
         "think": "thought", "meet": "met", "leave": "left", "find": "found",
+        "receive": "received",
     }
     past_verbs = "|".join(past_tense_forms)
     for m in re.finditer(
@@ -780,7 +892,9 @@ def detect_grammar_issues(text: str) -> List[Dict[str, Any]]:
     clause_subject_verb = re.compile(
         rf"\b(?:I|we|you|he|she|it|they|this|that|these|those|the|a|an)\s+"
         rf"(?:{_PUNCTUATION_FINITE_VERBS})\b|\bplease\s+"
-        rf"(?:{_PUNCTUATION_FINITE_VERBS})\b",
+        rf"(?:{_PUNCTUATION_FINITE_VERBS})\b|"
+        r"\b(?:test|check|review|verify|open|close|run|save|submit|attach|deploy)"
+        r"\s+(?:it|them|the|a|an|your|these|those)\b",
         re.IGNORECASE,
     )
     initial_subordinator = re.compile(
@@ -801,6 +915,38 @@ def detect_grammar_issues(text: str) -> List[Dict[str, Any]]:
         after_opener = sentence[opener.end():]
         if "," in after_opener:
             continue
+        imperative = re.search(
+            rf"\bplease\s+(?:{_PUNCTUATION_FINITE_VERBS})\b",
+            after_opener,
+            re.IGNORECASE,
+        )
+        if imperative:
+            dependent_clause = after_opener[:imperative.start()]
+            if (
+                _contains_punctuation_finite_verb(dependent_clause)
+                and not nested_clause_marker.search(dependent_clause)
+            ):
+                last_word = re.search(r"([\w'-]+)\s*$", dependent_clause)
+                if last_word:
+                    original = last_word.group(1)
+                    offset = (
+                        sentence_match.start()
+                        + leading_space
+                        + opener.end()
+                        + last_word.start(1)
+                    )
+                    issues.append({
+                        "category": "Correctness",
+                        "subcategory": "Punctuation",
+                        "rule_id": "COMMA_AFTER_INTRODUCTORY_CLAUSE",
+                        "message": "Use a comma after an introductory dependent clause.",
+                        "offset": offset,
+                        "length": len(original),
+                        "original": original,
+                        "replacements": [f"{original},"],
+                        "severity": "suggestion"
+                    })
+                    continue
         for clause_start in clause_subject_verb.finditer(after_opener):
             dependent_clause = after_opener[:clause_start.start()]
             if (
@@ -833,7 +979,7 @@ def detect_grammar_issues(text: str) -> List[Dict[str, Any]]:
 
     # 17c. Remove commas placed after coordinating conjunctions before a verb
     for m in re.finditer(
-        r"\b(?:and|but|or)(,)\s+(?:send|review|check|update|submit|share|attach|include)\b",
+        r"\b(?:and|but|or)(,)\s+(?:send|review|check|update|submit|share|attach|include|save)\b",
         text,
         re.IGNORECASE,
     ):
@@ -869,7 +1015,10 @@ def detect_grammar_issues(text: str) -> List[Dict[str, Any]]:
         })
 
     # 17e. Replace a comma splice between two independent clauses with a semicolon
-    clause_subject = r"(?:I|we|you|he|she|it|they|this|that|these|those)"
+    clause_subject = (
+        r"(?:I|we|you|he|she|it|they|this|that|these|those|"
+        r"(?:(?:the|a|an|our|your|their)\s+)(?:[\w'-]+\s+){0,2}[\w'-]+)"
+    )
     for sentence_match in re.finditer(r"[^.!?;\n]+", text):
         raw_sentence = sentence_match.group(0)
         leading_space = len(raw_sentence) - len(raw_sentence.lstrip())
@@ -882,6 +1031,8 @@ def detect_grammar_issues(text: str) -> List[Dict[str, Any]]:
             re.IGNORECASE,
         ):
             left_clause = sentence[:splice.start()].strip()
+            if re.search(r"\bhowever\s*$", left_clause, re.IGNORECASE):
+                continue
             if (
                 len(re.findall(r"\b\w+\b", left_clause)) < 3
                 or not _contains_punctuation_finite_verb(left_clause)
@@ -901,6 +1052,53 @@ def detect_grammar_issues(text: str) -> List[Dict[str, Any]]:
             })
 
     # 17f. Punctuate "however" when it connects two independent clauses
+    for m in re.finditer(r",\s+however,", text, re.IGNORECASE):
+        sentence_start = max(
+            text.rfind(".", 0, m.start()),
+            text.rfind("!", 0, m.start()),
+            text.rfind("?", 0, m.start()),
+            text.rfind("\n", 0, m.start()),
+            text.rfind(";", 0, m.start()),
+        ) + 1
+        sentence_end_candidates = [
+            position
+            for position in (
+                text.find(".", m.end()),
+                text.find("!", m.end()),
+                text.find("?", m.end()),
+                text.find("\n", m.end()),
+                text.find(";", m.end()),
+            )
+            if position >= 0
+        ]
+        sentence_end = min(sentence_end_candidates) if sentence_end_candidates else len(text)
+        left_clause = text[sentence_start:m.start()].strip()
+        right_clause = text[m.end():sentence_end].strip()
+        if (
+            len(re.findall(r"\b\w+\b", left_clause)) < 3
+            or len(re.findall(r"\b\w+\b", right_clause)) < 3
+            or not re.match(
+                r"(?:I|we|you|he|she|it|they|this|that|these|those|"
+                r"the|a|an|our|your|their)\s+[\w'-]+",
+                right_clause,
+                re.IGNORECASE,
+            )
+            or not _contains_punctuation_finite_verb(left_clause)
+            or not _contains_punctuation_finite_verb(right_clause)
+        ):
+            continue
+        issues.append({
+            "category": "Correctness",
+            "subcategory": "Punctuation",
+            "rule_id": "HOWEVER_CLAUSE_PUNCTUATION",
+            "message": "Use a semicolon and a comma around 'however' when it joins independent clauses.",
+            "offset": m.start(),
+            "length": m.end() - m.start(),
+            "original": m.group(0),
+            "replacements": ["; however,", ". However,"],
+            "severity": "suggestion"
+        })
+
     for m in re.finditer(
         r"(?P<last_word>[\w'-]+)\s+(?P<however>however)\s+"
         r"(?P<right_clause>[^.!?;,\n]+)",
