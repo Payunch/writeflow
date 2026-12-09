@@ -24,6 +24,13 @@
           border-radius: 9999px; border: 1px solid rgba(255,255,255,0.12);
           background: #0f172a; color: #f8fafc; font-size: 12px; font-weight: 700;
           box-shadow: 0 6px 18px rgba(0,0,0,0.45); cursor: pointer;
+          transition: transform 0.18s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+        }
+        .badge:hover { transform: scale(1.06); }
+        .badge.has-issues { border-color: rgba(244,63,94,0.55); animation: wf-pulse 2.2s ease-in-out infinite; }
+        @keyframes wf-pulse {
+          0%, 100% { box-shadow: 0 6px 18px rgba(0,0,0,0.45), 0 0 0 0 rgba(244,63,94,0.35); }
+          50% { box-shadow: 0 6px 18px rgba(0,0,0,0.45), 0 0 0 6px rgba(244,63,94,0); }
         }
         .badge .dot {
           width: 16px; height: 16px; border-radius: 9999px;
