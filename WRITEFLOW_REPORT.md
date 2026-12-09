@@ -15,7 +15,9 @@
 | **Backend API** | Python 3.11, FastAPI `0.2.0`, Uvicorn, Pydantic v2 | `/home/paresh/Projects/writeflow-ai/backend/` -> `/home/opc/writeflow-backend/` on Oracle (`127.0.0.1:8001` via PM2) |
 | **Database** | SQLAlchemy + SQLite (`WAL` mode) | `/home/opc/writeflow-backend/writeflow.db` (ready for PostgreSQL/MySQL via `DATABASE_URL`) |
 | **Auth & Security** | `bcrypt` (`passlib`), JWT (`pyjwt`, HS256, 7-day expiry), SHA-256 reset tokens, IP rate limiter | `backend/app/auth.py`, `backend/app/main.py` |
-| **Grammar Engine** | LanguageTool HTTP API (`https://api.languagetool.org/v2/check`) + optional local Ollama LLM rewrite (`OLLAMA_URL`) | `backend/app/engine.py` |
+| **Grammar Engine** | LanguageTool HTTP API + `rules.py` + `SpellChecker` + Oracle `gemma3:4b` (Ollama) + local `coedit-large` (`coedit_server.py`) | `backend/app/engine.py`, `desktop/windows/coedit_server.py` |
+| **Chrome Extension** | MV3 + `harper.js` WASM (`<10ms` local), inline `<textarea>` underlines, `/learn` capture, 6 tone presets | `extension/` (`writeflow-extension.zip`) |
+| **Windows Desktop** | 24/7 tray + Windows Startup, UIAutomation caret-following `W` badge, `<5ms` offline + Windows dictionary, Word Preferences | `desktop/windows/WriteFlow_v12.exe` |
 | **Transactional Email** | Resend REST API (`https://api.resend.com/emails`) | `backend/app/main.py` (`/auth/forgot-password`) |
 | **Reverse Proxy & SSL** | Nginx + Let's Encrypt Certbot (`sslip.io` free DNS) | `/etc/nginx/conf.d/writeflow.conf` (SSL valid until `2027-03-06`, auto-renew enabled) |
 
