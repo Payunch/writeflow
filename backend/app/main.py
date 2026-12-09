@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from .auth import create_access_token, get_current_user, hash_password, verify_password
 from .config import settings
-from .db import CorrectionLog, PasswordResetToken, PersonalDictionaryWord, User, get_db, init_db
+from .db import CorrectionLog, PasswordResetToken, PersonalDictionaryWord, User, UserPreference, get_db, init_db
 from .engine import check_with_languagetool, rewrite_with_llm
 from .readability import analyze_readability
 
@@ -66,7 +66,7 @@ class LoginRequest(BaseModel):
 
 class TextRequest(BaseModel):
     text: str = Field(min_length=1, max_length=settings.MAX_TEXT_LENGTH)
-    mode: str = Field(default="fluent", pattern="^(fluent|professional|concise)$")
+    mode: str = Field(default="fluent", pattern="^(fluent|professional|concise|executive|casual|academic)$")
     lang: str = Field(default="en-US", pattern="^(en-US|en-GB)$")
     fast: bool = False
 
@@ -226,6 +226,37 @@ def update_consent(req: ConsentUpdateRequest, user: User = Depends(get_current_u
     user.consent_accepted_at = datetime.now(timezone.utc) if req.data_improvement_consent else None
     db.commit()
     return {"status": "ok", "data_improvement_consent": user.data_improvement_consent}
+
+
+class PreferencesSyncRequest(BaseModel):
+    rules: dict[str, str] = Field(default_factory=dict)
+    ignored: list[str] = Field(default_factory=list)
+
+
+@app.get(f"{settings.API_PREFIX}/preferences")
+def get_preferences(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    pref = db.query(UserPreference).filter(UserPreference.user_id == user.id).first()
+    if not pref:
+        return {"rules": {}, "ignored": []}
+    import json
+    return {
+        "rules": json.loads(pref.rules_json or "{}"),
+        "ignored": json.loads(pref.ignored_json or "[]"),
+    }
+
+
+@app.put(f"{settings.API_PREFIX}/preferences")
+def put_preferences(req: PreferencesSyncRequest, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    import json
+    pref = db.query(UserPreference).filter(UserPreference.user_id == user.id).first()
+    if not pref:
+        pref = UserPreference(user_id=user.id)
+        db.add(pref)
+    pref.rules_json = json.dumps(req.rules)
+    pref.ignored_json = json.dumps(req.ignored)
+    pref.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"status": "ok", "rules_count": len(req.rules), "ignored_count": len(req.ignored)}
 
 
 @app.delete(f"{settings.API_PREFIX}/auth/me")

@@ -158,6 +158,17 @@ class TestWriteFlowAPI(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertGreaterEqual(r.json()["total_logs"], 1)
 
+        # Cross-device preferences sync
+        r = self.client.put(
+            "/api/v1/preferences",
+            headers=headers,
+            json={"rules": {"nened": "need"}, "ignored": ["WriteFlow"]},
+        )
+        self.assertEqual(r.status_code, 200)
+        r = self.client.get("/api/v1/preferences", headers=headers)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["rules"].get("nened"), "need")
+
         # Revoke consent -> /check should not create log_id
         r = self.client.patch(
             "/api/v1/auth/consent",

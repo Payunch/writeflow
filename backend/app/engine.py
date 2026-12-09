@@ -187,6 +187,9 @@ async def rewrite_with_llm(text: str, mode: str = "fluent", lang: str = "en-US")
         "fluent": f"Fix all spelling, grammar, tense, missing words, capitalization, and comma-splice errors in {dialect} so the writing is natural and accurate.",
         "professional": f"Rewrite into clear, polished, professional business {dialect} with zero grammar or punctuation errors.",
         "concise": f"Rewrite into direct, clear, concise {dialect} with zero grammar errors and no filler words.",
+        "executive": f"Rewrite into crisp, confident, executive-ready {dialect} suitable for a CEO or leadership email.",
+        "casual": f"Rewrite into friendly, natural, conversational {dialect} suitable for Slack or team chat, fixing all grammar errors.",
+        "academic": f"Rewrite into formal, precise academic {dialect} with strong vocabulary and zero grammar errors.",
     }
     instruction = mode_instructions.get(mode, mode_instructions["fluent"])
     prompt = (

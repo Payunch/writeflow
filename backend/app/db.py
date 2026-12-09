@@ -63,6 +63,17 @@ class PersonalDictionaryWord(Base):
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
+class UserPreference(Base):
+    """Cross-device sync for personal dictionary and word preferences."""
+    __tablename__ = "user_preferences"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), unique=True, nullable=False)
+    rules_json = Column(Text, default="{}", nullable=False)
+    ignored_json = Column(Text, default="[]", nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
 def init_db():
     Base.metadata.create_all(bind=engine)
 
