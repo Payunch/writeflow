@@ -35,6 +35,13 @@ Managed in `backend/app/db.py` with SQLite `PRAGMA journal_mode=WAL` and `PRAGMA
 3. **`password_reset_tokens`**
    - `id`, `user_id` (FK -> `users.id` cascade), `token_hash` (SHA-256, unique indexed), `expires_at` (15 minutes), `used` (bool), `created_at`
 
+**Privacy clarification:** correction logs currently contain the original and
+corrected text and are linked to a user ID. They are not anonymized at collection
+time. Registration currently requires accepting data-improvement consent; users
+can revoke it later. Do not describe this data as anonymous, or promise a
+retention/deletion behavior beyond what has been verified across the database,
+exports, and backups.
+
 ---
 
 ## 3. API Endpoints Implemented
@@ -49,8 +56,13 @@ Managed in `backend/app/db.py` with SQLite `PRAGMA journal_mode=WAL` and `PRAGMA
 | `GET /api/v1/auth/me` | View email, consent status, saved log count | Bearer JWT required |
 | `PATCH /api/v1/auth/consent` | Opt in or revoke data-improvement consent | Bearer JWT required |
 | `DELETE /api/v1/auth/me` | Permanently delete account, tokens, and logs | Bearer JWT required |
-| `POST /api/v1/check` | Grammar & writing check | Bearer JWT required |
+| `POST /api/v1/check` | Grammar & writing check (`fast` + `lang` + 6 tone modes) | Bearer JWT required |
+| `POST /api/v1/try` | Guest Try-Now fast check (no account) | `6 req / 60s` per IP |
 | `POST /api/v1/feedback` | Mark suggestion accepted/rejected | Bearer JWT required |
+| `POST /api/v1/learn` | Sync accepted local/offline fix to dataset | Bearer JWT required |
+| `GET /api/v1/rules` | Curated + community-mined offline rules | Public |
+| `GET /api/v1/stats` | Aggregate user & dataset counts | Public |
+| `GET/PUT /api/v1/preferences` | Cross-device personal dictionary & rules sync | Bearer JWT required |
 
 ---
 
@@ -74,4 +86,34 @@ Managed in `backend/app/db.py` with SQLite `PRAGMA journal_mode=WAL` and `PRAGMA
 2. **Scale Database (When Needed):** Update `DATABASE_URL` in `/home/opc/writeflow-backend/.env` to PostgreSQL/MySQL when moving beyond single-node SQLite WAL.
 3. **LLM Rewrite Mode (Optional):** Currently `/check` runs LanguageTool grammar checking (`https://api.languagetool.org/v2/check`). If you want AI style rewriting (`fluent`/`professional`/`concise`) on Oracle without local Ollama, wire a cloud LLM API key in `backend/app/engine.py`.
 4. **Android APK:** Run `./gradlew assembleDebug` in `/home/paresh/Projects/writeflow-ai/android` when ready.
+
+## 6. Product Readiness for Grammarly-Level Competition
+
+The implementation provides a useful foundation, but feature presence is not
+the same as competitive quality. The following are the highest-value gaps to
+close before making parity claims:
+
+1. **Correction quality evidence:** This report does not include a versioned,
+   human-reviewed evaluation set or measured precision, recall, meaning
+   preservation, false-positive rate, and latency. Build that baseline and
+   publish results for each engine change.
+2. **Visible failure handling:** The checking path has rule-based fallbacks,
+   while rewrite quality can depend on configured model services. Add clear
+   user-visible errors and monitoring so a provider outage cannot appear to be a
+   successful rewrite.
+3. **Trustworthy editing UX:** Validate applying and undoing suggestions,
+   preserving selection/cursor, keyboard navigation, and accessibility in the
+   actual editors WriteFlow claims to support. Track editor support individually.
+4. **Privacy-first learning:** Make data-improvement collection optional and
+   separate from account registration before scaling the feedback dataset.
+   Document purpose, retention, access, revocation, and deletion, and test the
+   complete lifecycle.
+5. **Focused positioning:** Choose one initial audience and writing workflow.
+   Improve the end-to-end experience and retention for that group before
+   investing in OS-wide overlays, cross-app context, or a personal writing model.
+
+Recommended release gates: high precision for high-confidence fixes, no
+human-reviewed meaning-changing errors in the release sample, agreed p95
+latency, and a tested compatibility matrix for supported editors. Set numeric
+targets from a measured baseline; do not present targets as achieved results.
 
