@@ -1,0 +1,451 @@
+{
+  "benchmark": "writeflow-general-english",
+  "label_status": "reviewed",
+  "label_status_counts": {
+    "reviewed": 17
+  },
+  "split": "development",
+  "note": "Development results are diagnostic only; use a fresh, human-reviewed holdout after tuning is complete. Provider status is reported per case; results from failed provider requests are local-fallback results.",
+  "case_count": 17,
+  "scored_case_count": 17,
+  "word_count": 141,
+  "total_word_count": 141,
+  "true_positives": 15,
+  "false_positives": 0,
+  "false_negatives": 0,
+  "precision": 1.0,
+  "recall": 1.0,
+  "false_positives_per_1000_words": 0.0,
+  "style_metrics": {
+    "case_count": 0,
+    "word_count": 0,
+    "true_positives": 0,
+    "false_positives": 0,
+    "false_negatives": 0,
+    "precision": null,
+    "recall": null,
+    "false_positives_per_1000_words": 0.0
+  },
+  "by_category": {
+    "clarity": {
+      "case_count": 5,
+      "word_count": 44,
+      "true_positives": 5,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "false_positives_per_1000_words": 0.0
+    },
+    "punctuation": {
+      "case_count": 6,
+      "word_count": 50,
+      "true_positives": 6,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "false_positives_per_1000_words": 0.0
+    },
+    "grammar": {
+      "case_count": 4,
+      "word_count": 30,
+      "true_positives": 4,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "false_positives_per_1000_words": 0.0
+    },
+    "clean_control": {
+      "case_count": 2,
+      "word_count": 17,
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": null,
+      "recall": null,
+      "false_positives_per_1000_words": 0.0
+    }
+  },
+  "provider_status_counts": {
+    "ok": 17
+  },
+  "provider_failed_case_ids": [],
+  "latency_p50_ms": 1220.31,
+  "latency_p95_ms": 1511.18,
+  "cases": [
+    {
+      "id": "devf-001",
+      "category": "clarity",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1511.18,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 0,
+          "length": 21,
+          "replacements": [
+            "Now"
+          ],
+          "rule_id": "STYLE_CONCISENESS",
+          "category": "Clarity"
+        }
+      ]
+    },
+    {
+      "id": "devf-002",
+      "category": "clarity",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1132.09,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 3,
+          "length": 21,
+          "replacements": [
+            "assessed"
+          ],
+          "rule_id": "STYLE_CONCISENESS",
+          "category": "Clarity"
+        }
+      ]
+    },
+    {
+      "id": "devf-003",
+      "category": "clarity",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1220.31,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 12,
+          "length": 18,
+          "replacements": [
+            "can"
+          ],
+          "rule_id": "STYLE_CONCISENESS",
+          "category": "Clarity"
+        }
+      ]
+    },
+    {
+      "id": "devf-004",
+      "category": "clarity",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1164.03,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 10,
+          "length": 25,
+          "replacements": [
+            "indicates"
+          ],
+          "rule_id": "STYLE_CONCISENESS",
+          "category": "Clarity"
+        }
+      ]
+    },
+    {
+      "id": "devf-005",
+      "category": "clarity",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1302.67,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 8,
+          "length": 19,
+          "replacements": [
+            "review"
+          ],
+          "rule_id": "STYLE_CONCISENESS",
+          "category": "Clarity"
+        }
+      ]
+    },
+    {
+      "id": "devf-006",
+      "category": "punctuation",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1240.41,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 16,
+          "length": 8,
+          "replacements": [
+            "finishes,"
+          ],
+          "rule_id": "COMMA_AFTER_INTRODUCTORY_CLAUSE",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "devf-007",
+      "category": "punctuation",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1163.27,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 18,
+          "length": 1,
+          "replacements": [
+            ";"
+          ],
+          "rule_id": "COMMA_SPLICE",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "devf-008",
+      "category": "punctuation",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1305.24,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 24,
+          "length": 10,
+          "replacements": [
+            "; however,",
+            ". However,"
+          ],
+          "rule_id": "HOWEVER_CLAUSE_PUNCTUATION",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "devf-009",
+      "category": "punctuation",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1125.19,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 29,
+          "length": 1,
+          "replacements": [
+            ""
+          ],
+          "rule_id": "COMMA_AFTER_COORDINATING_CONJUNCTION",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "devf-010",
+      "category": "punctuation",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1210.9,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 17,
+          "length": 1,
+          "replacements": [
+            ""
+          ],
+          "rule_id": "COMMA_BETWEEN_SUBJECT_PREDICATE",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "devf-011",
+      "category": "punctuation",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1185.26,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 23,
+          "length": 6,
+          "replacements": [
+            "update,"
+          ],
+          "rule_id": "COMMA_AFTER_INTRODUCTORY_CLAUSE",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "devf-012",
+      "category": "grammar",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1229.4,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 32,
+          "length": 4,
+          "replacements": [
+            "has"
+          ],
+          "rule_id": "THE_NUMBER_AGREEMENT",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "devf-013",
+      "category": "grammar",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1166.17,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 4,
+          "length": 11,
+          "replacements": [
+            "samples were"
+          ],
+          "rule_id": "PLURAL_SUBJECT_AGREEMENT",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "devf-014",
+      "category": "grammar",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1330.9,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 0,
+          "length": 17,
+          "replacements": [
+            "This device doesn't"
+          ],
+          "rule_id": "SINGULAR_SUBJECT_DONT",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "devf-015",
+      "category": "grammar",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1240.07,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 18,
+          "length": 25,
+          "replacements": [
+            "where the shipment went"
+          ],
+          "rule_id": "INDIRECT_QUESTION_WORD_ORDER",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "devf-016",
+      "category": "clean_control",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1256.17,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": []
+    },
+    {
+      "id": "devf-017",
+      "category": "clean_control",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1164.93,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": []
+    }
+  ]
+}

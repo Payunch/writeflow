@@ -1,0 +1,1131 @@
+{
+  "benchmark": "writeflow-general-english",
+  "label_status": "reviewed",
+  "label_status_counts": {
+    "reviewed": 50
+  },
+  "split": "holdout",
+  "note": "Development results are diagnostic only; use a fresh, human-reviewed holdout after tuning is complete. Provider status is reported per case; results from failed provider requests are local-fallback results.",
+  "case_count": 50,
+  "scored_case_count": 46,
+  "word_count": 396,
+  "total_word_count": 431,
+  "true_positives": 34,
+  "false_positives": 0,
+  "false_negatives": 2,
+  "precision": 1.0,
+  "recall": 0.9444,
+  "false_positives_per_1000_words": 0.0,
+  "style_metrics": {
+    "case_count": 4,
+    "word_count": 35,
+    "true_positives": 4,
+    "false_positives": 0,
+    "false_negatives": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "false_positives_per_1000_words": 0.0
+  },
+  "by_category": {
+    "clean_control": {
+      "case_count": 10,
+      "word_count": 91,
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": null,
+      "recall": null,
+      "false_positives_per_1000_words": 0.0
+    },
+    "grammar": {
+      "case_count": 12,
+      "word_count": 95,
+      "true_positives": 12,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "false_positives_per_1000_words": 0.0
+    },
+    "punctuation": {
+      "case_count": 8,
+      "word_count": 68,
+      "true_positives": 6,
+      "false_positives": 0,
+      "false_negatives": 2,
+      "precision": 1.0,
+      "recall": 0.75,
+      "false_positives_per_1000_words": 0.0
+    },
+    "spelling": {
+      "case_count": 10,
+      "word_count": 86,
+      "true_positives": 10,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "false_positives_per_1000_words": 0.0
+    },
+    "clarity": {
+      "case_count": 6,
+      "word_count": 56,
+      "true_positives": 6,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "false_positives_per_1000_words": 0.0
+    },
+    "style": {
+      "case_count": 4,
+      "word_count": 35,
+      "true_positives": 4,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "false_positives_per_1000_words": 0.0
+    }
+  },
+  "provider_status_counts": {
+    "ok": 50
+  },
+  "provider_failed_case_ids": [],
+  "latency_p50_ms": 1208.01,
+  "latency_p95_ms": 1391.22,
+  "cases": [
+    {
+      "id": "nh-001",
+      "category": "clean_control",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1510.27,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": []
+    },
+    {
+      "id": "nh-002",
+      "category": "clean_control",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1255.34,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": []
+    },
+    {
+      "id": "nh-003",
+      "category": "clean_control",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1200.44,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": []
+    },
+    {
+      "id": "nh-004",
+      "category": "clean_control",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1225.48,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": []
+    },
+    {
+      "id": "nh-005",
+      "category": "clean_control",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1344.08,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": []
+    },
+    {
+      "id": "nh-006",
+      "category": "clean_control",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1078.59,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": []
+    },
+    {
+      "id": "nh-007",
+      "category": "clean_control",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1270.57,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": []
+    },
+    {
+      "id": "nh-008",
+      "category": "clean_control",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1337.28,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": []
+    },
+    {
+      "id": "nh-009",
+      "category": "clean_control",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1148.04,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": []
+    },
+    {
+      "id": "nh-010",
+      "category": "clean_control",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1126.7,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": []
+    },
+    {
+      "id": "nh-011",
+      "category": "grammar",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1220.7,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 0,
+          "length": 20,
+          "replacements": [
+            "Each contractor has"
+          ],
+          "rule_id": "SINGULAR_DETERMINER_AGREEMENT",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-012",
+      "category": "grammar",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1203.21,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 4,
+          "length": 11,
+          "replacements": [
+            "devices were"
+          ],
+          "rule_id": "PLURAL_SUBJECT_AGREEMENT",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-013",
+      "category": "grammar",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1123.02,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 0,
+          "length": 9,
+          "replacements": [
+            "She doesn't"
+          ],
+          "rule_id": "SUBJ_DONT_DOESNT",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-014",
+      "category": "grammar",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1473.55,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 0,
+          "length": 7,
+          "replacements": [
+            "He knows"
+          ],
+          "rule_id": "SUBJECT_VERB_AGREEMENT",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-015",
+      "category": "grammar",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1208.01,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 6,
+          "length": 8,
+          "replacements": [
+            "files are"
+          ],
+          "rule_id": "PLURAL_SUBJECT_AGREEMENT",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-016",
+      "category": "grammar",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1198.14,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 29,
+          "length": 4,
+          "replacements": [
+            "has"
+          ],
+          "rule_id": "THE_NUMBER_AGREEMENT",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-017",
+      "category": "grammar",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1063.35,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 0,
+          "length": 21,
+          "replacements": [
+            "This technician doesn't"
+          ],
+          "rule_id": "SINGULAR_SUBJECT_DONT",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-018",
+      "category": "grammar",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1239.02,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 24,
+          "length": 3,
+          "replacements": [
+            "is"
+          ],
+          "rule_id": "EACH_ONE_AGREEMENT",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-019",
+      "category": "grammar",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1204.52,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 14,
+          "length": 4,
+          "replacements": [
+            "sent"
+          ],
+          "rule_id": "PAST_TENSE_AFTER_YESTERDAY",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-020",
+      "category": "grammar",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1207.66,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 4,
+          "length": 11,
+          "replacements": [
+            "reports were"
+          ],
+          "rule_id": "PLURAL_SUBJECT_AGREEMENT",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-021",
+      "category": "grammar",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1388.61,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 8,
+          "length": 5,
+          "replacements": [
+            "written"
+          ],
+          "rule_id": "HAVE_PART_AGREEMENT",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-022",
+      "category": "grammar",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1216.34,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 2,
+          "length": 3,
+          "replacements": [
+            "have"
+          ],
+          "rule_id": "BASE_FORM",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-023",
+      "category": "punctuation",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1235.58,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 18,
+          "length": 4,
+          "replacements": [
+            "ends,"
+          ],
+          "rule_id": "COMMA_AFTER_INTRODUCTORY_CLAUSE",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-024",
+      "category": "punctuation",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1323.85,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 19,
+          "length": 1,
+          "replacements": [
+            ";"
+          ],
+          "rule_id": "COMMA_SPLICE",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-025",
+      "category": "punctuation",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1178.72,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 17,
+          "length": 1,
+          "replacements": [
+            ";"
+          ],
+          "rule_id": "COMMA_SPLICE",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-026",
+      "category": "punctuation",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 1,
+      "latency_ms": 1382.47,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": []
+    },
+    {
+      "id": "nh-027",
+      "category": "punctuation",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1217.79,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 27,
+          "length": 1,
+          "replacements": [
+            ""
+          ],
+          "rule_id": "COMMA_AFTER_COORDINATING_CONJUNCTION",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-028",
+      "category": "punctuation",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1189.88,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 22,
+          "length": 1,
+          "replacements": [
+            ""
+          ],
+          "rule_id": "COMMA_BETWEEN_SUBJECT_PREDICATE",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-029",
+      "category": "punctuation",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1270.98,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 22,
+          "length": 7,
+          "replacements": [
+            "invoice,"
+          ],
+          "rule_id": "COMMA_AFTER_INTRODUCTORY_CLAUSE",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-030",
+      "category": "punctuation",
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 1,
+      "latency_ms": 1157.85,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": []
+    },
+    {
+      "id": "nh-031",
+      "category": "spelling",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1112.87,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 7,
+          "length": 7,
+          "replacements": [
+            "receive",
+            "relieve"
+          ],
+          "rule_id": "MORFOLOGIK_RULE_EN_US",
+          "category": "Spelling"
+        }
+      ]
+    },
+    {
+      "id": "nh-032",
+      "category": "spelling",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1304.79,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 22,
+          "length": 8,
+          "replacements": [
+            "separate"
+          ],
+          "rule_id": "MORFOLOGIK_RULE_EN_US",
+          "category": "Spelling"
+        }
+      ]
+    },
+    {
+      "id": "nh-033",
+      "category": "spelling",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1180.08,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 10,
+          "length": 7,
+          "replacements": [
+            "occurred"
+          ],
+          "rule_id": "MORFOLOGIK_RULE_EN_US",
+          "category": "Spelling"
+        }
+      ]
+    },
+    {
+      "id": "nh-034",
+      "category": "spelling",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1114.4,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 3,
+          "length": 10,
+          "replacements": [
+            "definitely"
+          ],
+          "rule_id": "MORFOLOGIK_RULE_EN_US",
+          "category": "Spelling"
+        }
+      ]
+    },
+    {
+      "id": "nh-035",
+      "category": "spelling",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1190.74,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 4,
+          "length": 10,
+          "replacements": [
+            "environment"
+          ],
+          "rule_id": "MORFOLOGIK_RULE_EN_US",
+          "category": "Spelling"
+        }
+      ]
+    },
+    {
+      "id": "nh-036",
+      "category": "spelling",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1196.44,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 21,
+          "length": 10,
+          "replacements": [
+            "necessary"
+          ],
+          "rule_id": "MORFOLOGIK_RULE_EN_US",
+          "category": "Spelling"
+        }
+      ]
+    },
+    {
+      "id": "nh-037",
+      "category": "spelling",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1276.49,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 25,
+          "length": 13,
+          "replacements": [
+            "responsibility"
+          ],
+          "rule_id": "MORFOLOGIK_RULE_EN_US",
+          "category": "Spelling"
+        }
+      ]
+    },
+    {
+      "id": "nh-038",
+      "category": "spelling",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1225.12,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 33,
+          "length": 8,
+          "replacements": [
+            "calendar"
+          ],
+          "rule_id": "CALENDER",
+          "category": "Spelling"
+        }
+      ]
+    },
+    {
+      "id": "nh-039",
+      "category": "spelling",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1220.71,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 4,
+          "length": 11,
+          "replacements": [
+            "successful",
+            "successfully"
+          ],
+          "rule_id": "MORFOLOGIK_RULE_EN_US",
+          "category": "Spelling"
+        }
+      ]
+    },
+    {
+      "id": "nh-040",
+      "category": "spelling",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1249.61,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 17,
+          "length": 12,
+          "replacements": [
+            "accommodation"
+          ],
+          "rule_id": "MORFOLOGIK_RULE_EN_US",
+          "category": "Spelling"
+        }
+      ]
+    },
+    {
+      "id": "nh-041",
+      "category": "clarity",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1166.69,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 8,
+          "length": 15,
+          "replacements": [
+            "decide"
+          ],
+          "rule_id": "STYLE_CONCISENESS",
+          "category": "Clarity"
+        }
+      ]
+    },
+    {
+      "id": "nh-042",
+      "category": "clarity",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1180.58,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 0,
+          "length": 11,
+          "replacements": [
+            "To"
+          ],
+          "rule_id": "STYLE_CONCISENESS",
+          "category": "Clarity"
+        }
+      ]
+    },
+    {
+      "id": "nh-043",
+      "category": "clarity",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1076.19,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 0,
+          "length": 20,
+          "replacements": [
+            "Because"
+          ],
+          "rule_id": "STYLE_CONCISENESS",
+          "category": "Clarity"
+        }
+      ]
+    },
+    {
+      "id": "nh-044",
+      "category": "clarity",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1298.21,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 12,
+          "length": 18,
+          "replacements": [
+            "can"
+          ],
+          "rule_id": "STYLE_CONCISENESS",
+          "category": "Clarity"
+        }
+      ]
+    },
+    {
+      "id": "nh-045",
+      "category": "clarity",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1127.29,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 10,
+          "length": 18,
+          "replacements": [
+            "conclude"
+          ],
+          "rule_id": "STYLE_CONCISENESS",
+          "category": "Clarity"
+        }
+      ]
+    },
+    {
+      "id": "nh-046",
+      "category": "clarity",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1175.29,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 26,
+          "length": 14,
+          "replacements": [
+            "period"
+          ],
+          "rule_id": "STYLE_CONCISENESS",
+          "category": "Clarity"
+        }
+      ]
+    },
+    {
+      "id": "nh-047",
+      "category": "style",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1391.22,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 0,
+          "length": 9,
+          "replacements": [
+            ""
+          ],
+          "rule_id": "STYLE_CONFIDENCE",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-048",
+      "category": "style",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1214.37,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 0,
+          "length": 12,
+          "replacements": [
+            ""
+          ],
+          "rule_id": "STYLE_CONFIDENCE",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-049",
+      "category": "style",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1319.4,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 0,
+          "length": 14,
+          "replacements": [
+            "We should"
+          ],
+          "rule_id": "STYLE_CONFIDENCE",
+          "category": "Correctness"
+        }
+      ]
+    },
+    {
+      "id": "nh-050",
+      "category": "style",
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "latency_ms": 1181.04,
+      "provider_status": {
+        "status": "ok",
+        "http_status": 200
+      },
+      "predictions": [
+        {
+          "offset": 2,
+          "length": 14,
+          "replacements": [
+            "wanted to"
+          ],
+          "rule_id": "STYLE_CONFIDENCE",
+          "category": "Correctness"
+        }
+      ]
+    }
+  ]
+}
