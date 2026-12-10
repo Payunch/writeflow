@@ -9,6 +9,16 @@
   let overlay = null;
   let panelOpen = false;
 
+  function safeSendMessage(msg, cb) {
+    try {
+      if (!chrome || !chrome.runtime || !chrome.runtime.id) return;
+      chrome.runtime.sendMessage(msg, (resp) => {
+        if (chrome.runtime.lastError) return;
+        if (cb) cb(resp);
+      });
+    } catch (_) {}
+  }
+
   function ensureUI() {
     if (host) return;
     host = document.createElement("div");
@@ -299,9 +309,9 @@
     const origSlice = text.slice(start, end);
     if (!replaceElSpan(activeEl, start, issue.length, rep)) return;
     if (currentData?.log_id) {
-      chrome.runtime.sendMessage({ type: "FEEDBACK", log_id: currentData.log_id, accepted: true });
+      safeSendMessage({ type: "FEEDBACK", log_id: currentData.log_id, accepted: true });
     } else {
-      chrome.runtime.sendMessage({ type: "LEARN", original: origSlice, corrected: rep });
+      safeSendMessage({ type: "LEARN", original: origSlice, corrected: rep });
     }
     panelOpen = false;
     scheduleCheck(activeEl);
@@ -330,9 +340,9 @@
     }
     setElText(activeEl, updated);
     if (currentData.log_id) {
-      chrome.runtime.sendMessage({ type: "FEEDBACK", log_id: currentData.log_id, accepted: true });
+      safeSendMessage({ type: "FEEDBACK", log_id: currentData.log_id, accepted: true });
     } else if (updated !== origText) {
-      chrome.runtime.sendMessage({ type: "LEARN", original: origText, corrected: updated });
+      safeSendMessage({ type: "LEARN", original: origText, corrected: updated });
     }
     scheduleCheck(activeEl);
   }
@@ -371,7 +381,7 @@
       aiBtn.setAttribute("aria-busy", "true");
       aiLabel.textContent = "Rewriting...";
       const text = getElText(activeEl).trim();
-      chrome.runtime.sendMessage({ type: "CHECK_TEXT", text, fast: false }, (resp) => {
+      safeSendMessage({ type: "CHECK_TEXT", text, fast: false }, (resp) => {
         aiBtn.disabled = false;
         aiBtn.classList.remove("is-generating");
         aiBtn.setAttribute("aria-busy", "false");
@@ -379,7 +389,7 @@
         if (resp && resp.data && resp.data.corrected) {
           setElText(activeEl, resp.data.corrected);
           if (resp.data.log_id) {
-            chrome.runtime.sendMessage({ type: "FEEDBACK", log_id: resp.data.log_id, accepted: true });
+            safeSendMessage({ type: "FEEDBACK", log_id: resp.data.log_id, accepted: true });
           }
           panelOpen = false;
           scheduleCheck(activeEl);
@@ -449,7 +459,7 @@
       return;
     }
     timer = setTimeout(() => {
-      chrome.runtime.sendMessage({ type: "CHECK_TEXT", text, mode: "fluent", fast: true }, (resp) => {
+      safeSendMessage({ type: "CHECK_TEXT", text, mode: "fluent", fast: true }, (resp) => {
         if (!resp || resp.error || !resp.data) return;
         ensureUI();
         currentData = resp.data;
