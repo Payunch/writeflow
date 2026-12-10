@@ -3,6 +3,8 @@ package com.writeflow.ai
 import android.content.Intent
 import android.graphics.Color
 import android.inputmethodservice.InputMethodService
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
@@ -10,12 +12,14 @@ import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.view.animation.LinearInterpolator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class WriteFlowKeyboardService : InputMethodService() {
     private lateinit var statusView: TextView
+    private lateinit var generationMark: TextView
     private lateinit var improveButton: Button
     private lateinit var applyButton: Button
     private lateinit var dismissButton: Button
@@ -23,6 +27,7 @@ class WriteFlowKeyboardService : InputMethodService() {
     private var shifted = false
     private var inputGeneration = 0
     private var pendingCorrection: PendingCorrection? = null
+    private var generationAnimator: ObjectAnimator? = null
 
     override fun onCreateInputView(): View {
         val root = LinearLayout(this).apply {
@@ -39,6 +44,14 @@ class WriteFlowKeyboardService : InputMethodService() {
             text = "Improve"
             isAllCaps = false
             setOnClickListener { improveText() }
+        }
+        generationMark = TextView(this).apply {
+            text = "W"
+            gravity = Gravity.CENTER
+            textSize = 16f
+            setTextColor(Color.rgb(16, 185, 129))
+            contentDescription = "WriteFlow is generating a suggestion"
+            visibility = View.GONE
         }
         applyButton = Button(this).apply {
             text = "Apply"
@@ -59,6 +72,7 @@ class WriteFlowKeyboardService : InputMethodService() {
             setPadding(dp(8), 0, dp(4), 0)
         }
         toolbar.addView(improveButton)
+        toolbar.addView(generationMark, LinearLayout.LayoutParams(dp(32), dp(48)))
         toolbar.addView(statusView, LinearLayout.LayoutParams(0, dp(48), 1f))
         toolbar.addView(applyButton)
         toolbar.addView(dismissButton)
@@ -98,6 +112,7 @@ class WriteFlowKeyboardService : InputMethodService() {
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         inputGeneration++
+        stopGenerationAnimation()
         clearPendingCorrection()
         passwordField = isPasswordInput(attribute.inputType)
         updateSuggestionAvailability()
@@ -204,48 +219,73 @@ class WriteFlowKeyboardService : InputMethodService() {
         improveButton.isEnabled = false
         clearPendingCorrection()
         statusView.text = "Improving..."
+        startGenerationAnimation()
         CoroutineScope(Dispatchers.Main).launch {
-            val result = ApiClient.checkText(token, textToImprove)
-            result.onSuccess { (corrected, _) ->
-                if (requestGeneration != inputGeneration || passwordField) {
-                    statusView.text = "Text field changed; try again"
-                    return@onSuccess
-                }
-                val activeConnection = currentInputConnection
-                val unchanged = activeConnection != null &&
-                    activeConnection.getTextBeforeCursor(64, 0)?.toString() == beforeAnchor &&
-                    activeConnection.getTextAfterCursor(64, 0)?.toString() == afterAnchor &&
-                    if (hasSelection) {
-                        activeConnection?.getSelectedText(0)?.toString() == selected
-                    } else {
-                        activeConnection?.getTextBeforeCursor(MAX_CONTEXT_LENGTH / 2, 0)?.toString() == before &&
-                            activeConnection.getTextAfterCursor(MAX_CONTEXT_LENGTH / 2, 0)?.toString() == after
+            try {
+                val result = ApiClient.checkText(token, textToImprove)
+                result.onSuccess { (corrected, _) ->
+                    if (requestGeneration != inputGeneration || passwordField) {
+                        statusView.text = "Text field changed; try again"
+                        return@onSuccess
                     }
-                if (!unchanged) {
-                    statusView.text = "Text changed; try again"
-                    return@onSuccess
-                }
-                pendingCorrection = PendingCorrection(
-                    corrected = corrected,
-                    selectedText = selected.takeIf { hasSelection },
-                    before = before,
-                    after = after,
-                    beforeAnchor = beforeAnchor,
-                    afterAnchor = afterAnchor,
-                    beforeReplaceLength = if (hasSelection) 0 else before.length -
-                        (before.lastIndexOfAny(SENTENCE_ENDINGS) + 1),
-                    afterReplaceLength = if (hasSelection) 0 else {
-                        val endAt = after.indexOfAny(SENTENCE_ENDINGS)
-                        if (endAt < 0) after.length else endAt + 1
+                    val activeConnection = currentInputConnection
+                    val unchanged = activeConnection != null &&
+                        activeConnection.getTextBeforeCursor(64, 0)?.toString() == beforeAnchor &&
+                        activeConnection.getTextAfterCursor(64, 0)?.toString() == afterAnchor &&
+                        if (hasSelection) {
+                            activeConnection?.getSelectedText(0)?.toString() == selected
+                        } else {
+                            activeConnection?.getTextBeforeCursor(MAX_CONTEXT_LENGTH / 2, 0)?.toString() == before &&
+                                activeConnection.getTextAfterCursor(MAX_CONTEXT_LENGTH / 2, 0)?.toString() == after
+                        }
+                    if (!unchanged) {
+                        statusView.text = "Text changed; try again"
+                        return@onSuccess
                     }
-                )
-                applyButton.visibility = View.VISIBLE
-                dismissButton.visibility = View.VISIBLE
-                statusView.text = "Review suggestion, then tap Apply"
-            }.onFailure {
-                statusView.text = it.message ?: "Could not improve text"
+                    pendingCorrection = PendingCorrection(
+                        corrected = corrected,
+                        selectedText = selected.takeIf { hasSelection },
+                        before = before,
+                        after = after,
+                        beforeAnchor = beforeAnchor,
+                        afterAnchor = afterAnchor,
+                        beforeReplaceLength = if (hasSelection) 0 else before.length -
+                            (before.lastIndexOfAny(SENTENCE_ENDINGS) + 1),
+                        afterReplaceLength = if (hasSelection) 0 else {
+                            val endAt = after.indexOfAny(SENTENCE_ENDINGS)
+                            if (endAt < 0) after.length else endAt + 1
+                        }
+                    )
+                    applyButton.visibility = View.VISIBLE
+                    dismissButton.visibility = View.VISIBLE
+                    statusView.text = "Review suggestion, then tap Apply"
+                }.onFailure {
+                    statusView.text = it.message ?: "Could not improve text"
+                }
+            } finally {
+                stopGenerationAnimation()
+                improveButton.isEnabled = !passwordField
             }
-            improveButton.isEnabled = !passwordField
+        }
+    }
+
+    private fun startGenerationAnimation() {
+        generationAnimator?.cancel()
+        generationMark.visibility = View.VISIBLE
+        generationAnimator = ObjectAnimator.ofFloat(generationMark, "rotation", 0f, 360f).apply {
+            duration = 900
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            start()
+        }
+    }
+
+    private fun stopGenerationAnimation() {
+        generationAnimator?.cancel()
+        generationAnimator = null
+        if (::generationMark.isInitialized) {
+            generationMark.rotation = 0f
+            generationMark.visibility = View.GONE
         }
     }
 

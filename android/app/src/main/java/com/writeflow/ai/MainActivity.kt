@@ -1,6 +1,8 @@
 package com.writeflow.ai
 
 import android.content.Intent
+import android.content.ActivityNotFoundException
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.ViewGroup
@@ -8,6 +10,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import android.view.inputmethod.InputMethodManager
@@ -23,7 +26,7 @@ class MainActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 64, 48, 48)
+            setPadding(dp(24), dp(32), dp(24), dp(24))
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -46,6 +49,7 @@ class MainActivity : AppCompatActivity() {
         val loginBtn = Button(this).apply { text = "Login" }
         val enableKeyboardBtn = Button(this).apply { text = "Enable WriteFlow Keyboard" }
         val selectKeyboardBtn = Button(this).apply { text = "Choose WriteFlow Keyboard" }
+        val iconStudioBtn = Button(this).apply { text = "Open Icon Studio" }
 
         root.addView(title)
         root.addView(emailInput)
@@ -55,7 +59,25 @@ class MainActivity : AppCompatActivity() {
         root.addView(loginBtn)
         root.addView(enableKeyboardBtn)
         root.addView(selectKeyboardBtn)
-        setContentView(root)
+        root.addView(iconStudioBtn)
+        val scrollView = ScrollView(this).apply {
+            isFillViewport = true
+            addView(root)
+        }
+        setContentView(scrollView)
+
+        iconStudioBtn.setOnClickListener {
+            try {
+                startActivity(
+                    Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("https://writeflow.141.148.222.24.sslip.io/icon-studio.html")
+                    )
+                )
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(this, "No browser is available to open Icon Studio.", Toast.LENGTH_SHORT).show()
+            }
+        }
 
         enableKeyboardBtn.setOnClickListener {
             startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
@@ -92,5 +114,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
     }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 }
 

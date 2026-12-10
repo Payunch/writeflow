@@ -42,8 +42,19 @@
         .title { font-size: 12px; font-weight: 700; color: #10b981; }
         .actions { display: flex; gap: 6px; align-items: center; }
         .btn-fixall {
+          display: inline-flex; align-items: center; gap: 5px;
           background: #10b981; color: #020617; border: 0; border-radius: 6px;
           padding: 4px 8px; font-size: 11px; font-weight: 700; cursor: pointer;
+        }
+        .wf-ai-mark {
+          width: 15px; height: 15px; display: inline-flex;
+          align-items: center; justify-content: center;
+          border-radius: 5px; background: rgba(2,6,23,.18); font-size: 10px;
+        }
+        .btn-fixall.is-generating .wf-ai-mark { animation: wf-mark-spin .9s linear infinite; }
+        @keyframes wf-mark-spin { to { transform: rotate(360deg); } }
+        @media (prefers-reduced-motion: reduce) {
+          .btn-fixall.is-generating .wf-ai-mark { animation: none; }
         }
         .btn-close {
           background: transparent; color: #94a3b8; border: 0; font-size: 15px; cursor: pointer;
@@ -257,15 +268,26 @@
     aiBtn.className = "btn-fixall";
     aiBtn.style.background = "#38bdf8";
     aiBtn.type = "button";
-    aiBtn.textContent = "✨ AI Rewrite";
+    aiBtn.setAttribute("aria-label", "Rewrite text with WriteFlow AI");
+    const aiMark = document.createElement("span");
+    aiMark.className = "wf-ai-mark";
+    aiMark.setAttribute("aria-hidden", "true");
+    aiMark.textContent = "W";
+    const aiLabel = document.createElement("span");
+    aiLabel.textContent = "AI Rewrite";
+    aiBtn.append(aiMark, aiLabel);
     aiBtn.onclick = () => {
       if (!activeEl) return;
       aiBtn.disabled = true;
-      aiBtn.textContent = "Rewriting...";
+      aiBtn.classList.add("is-generating");
+      aiBtn.setAttribute("aria-busy", "true");
+      aiLabel.textContent = "Rewriting...";
       const text = getElText(activeEl).trim();
       chrome.runtime.sendMessage({ type: "CHECK_TEXT", text, fast: false }, (resp) => {
         aiBtn.disabled = false;
-        aiBtn.textContent = "✨ AI Rewrite";
+        aiBtn.classList.remove("is-generating");
+        aiBtn.setAttribute("aria-busy", "false");
+        aiLabel.textContent = "AI Rewrite";
         if (resp && resp.data && resp.data.corrected) {
           setElText(activeEl, resp.data.corrected);
           if (resp.data.log_id) {
