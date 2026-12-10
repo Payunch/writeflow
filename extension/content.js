@@ -118,14 +118,70 @@
     return el.isContentEditable ? (el.innerText || "") : (el.value || "");
   }
 
+  function findTextRange(el, startOffset, endOffset) {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let pos = 0;
+    let startNode = null, startPos = 0, endNode = null, endPos = 0;
+    let node;
+    while ((node = walker.nextNode())) {
+      const len = node.nodeValue.length;
+      if (!startNode && pos + len >= startOffset) {
+        startNode = node;
+        startPos = Math.max(0, startOffset - pos);
+      }
+      if (pos + len >= endOffset) {
+        endNode = node;
+        endPos = Math.max(0, endOffset - pos);
+        break;
+      }
+      pos += len;
+    }
+    if (!startNode || !endNode) return null;
+    const range = document.createRange();
+    range.setStart(startNode, startPos);
+    range.setEnd(endNode, endPos);
+    return range;
+  }
+
   function setElText(el, text) {
     if (!el) return;
     if (el.isContentEditable) {
-      el.innerText = text;
+      el.focus();
+      const sel = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      sel.removeAllRanges();
+      sel.addRange(range);
+      if (!document.execCommand("insertText", false, text)) {
+        el.innerText = text;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }
     } else {
       el.value = text;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
     }
+  }
+
+  function replaceElSpan(el, startOffset, length, replacement) {
+    if (!el) return false;
+    if (el.isContentEditable) {
+      const range = findTextRange(el, startOffset, startOffset + length);
+      if (!range) return false;
+      el.focus();
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+      if (!document.execCommand("insertText", false, replacement)) {
+        range.deleteContents();
+        range.insertNode(document.createTextNode(replacement));
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      return true;
+    }
+    const text = el.value || "";
+    el.value = text.slice(0, startOffset) + replacement + text.slice(startOffset + length);
     el.dispatchEvent(new Event("input", { bubbles: true }));
+    return true;
   }
 
   function isEditable(el) {
@@ -141,13 +197,40 @@
   }
 
   function renderInlineUnderlines() {
-    if (!overlay || !activeEl || activeEl.tagName !== "TEXTAREA") {
+    if (!overlay || !activeEl) {
       if (overlay) overlay.style.display = "none";
       return;
     }
     const issues = currentData?.issues || [];
     const rect = activeEl.getBoundingClientRect();
     if (!issues.length || rect.width === 0 || rect.height === 0) {
+      overlay.style.display = "none";
+      return;
+    }
+
+    if (activeEl.isContentEditable) {
+      overlay.style.top = "0px";
+      overlay.style.left = "0px";
+      overlay.style.width = `${window.innerWidth}px`;
+      overlay.style.height = `${window.innerHeight}px`;
+      overlay.style.padding = "0";
+      let html = "";
+      for (const iss of issues) {
+        if (!iss.length) continue;
+        const range = findTextRange(activeEl, iss.offset, iss.offset + iss.length);
+        if (!range) continue;
+        const cat = iss.category || "Correctness";
+        for (const r of range.getClientRects()) {
+          if (r.width <= 0 || r.height <= 0) continue;
+          html += `<span class="mk mk-${cat}" style="position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;pointer-events:none;"></span>`;
+        }
+      }
+      overlay.innerHTML = html;
+      overlay.style.display = html ? "block" : "none";
+      return;
+    }
+
+    if (activeEl.tagName !== "TEXTAREA") {
       overlay.style.display = "none";
       return;
     }
@@ -214,13 +297,13 @@
     const end = start + issue.length;
     if (start < 0 || end > text.length) return;
     const origSlice = text.slice(start, end);
-    const updated = text.slice(0, start) + rep + text.slice(end);
-    setElText(activeEl, updated);
+    if (!replaceElSpan(activeEl, start, issue.length, rep)) return;
     if (currentData?.log_id) {
       chrome.runtime.sendMessage({ type: "FEEDBACK", log_id: currentData.log_id, accepted: true });
     } else {
       chrome.runtime.sendMessage({ type: "LEARN", original: origSlice, corrected: rep });
     }
+    panelOpen = false;
     scheduleCheck(activeEl);
   }
 
