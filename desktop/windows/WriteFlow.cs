@@ -681,9 +681,10 @@ namespace WriteFlowWindows
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
             TopMost = true;
-            Width = 64;
-            Height = 28;
+            Width = 68;
+            Height = 30;
             BackColor = Color.FromArgb(15, 23, 42);
+            DoubleBuffered = true;
 
             _btn = new Button
             {
@@ -691,11 +692,11 @@ namespace WriteFlowWindows
                 FlatStyle = FlatStyle.Flat,
                 BackColor = Color.FromArgb(15, 23, 42),
                 ForeColor = Color.FromArgb(16, 185, 129),
-                Font = new Font("Segoe UI", 9, FontStyle.Bold),
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
                 Text = "W ✓",
                 Cursor = Cursors.Hand
             };
-            _btn.FlatAppearance.BorderColor = Color.FromArgb(51, 65, 85);
+            _btn.FlatAppearance.BorderColor = Color.FromArgb(16, 185, 129);
             _btn.FlatAppearance.BorderSize = 1;
             _btn.Click += (s, e) => { if (PillClicked != null) PillClicked(); };
             Controls.Add(_btn);
@@ -1192,16 +1193,79 @@ namespace WriteFlowWindows
         {
             var form = new Form
             {
-                Text = issues.Count > 0 ? string.Format("WriteFlow Offline — {0} suggestion(s)", issues.Count) : "WriteFlow Offline — Looking good ✓",
-                Width = 480,
-                Height = 360,
+                Text = issues.Count > 0 ? string.Format("WriteFlow AI — {0} suggestion(s)", issues.Count) : "WriteFlow AI — Looking good ✓",
+                Width = 490,
+                Height = 380,
                 StartPosition = FormStartPosition.CenterScreen,
                 TopMost = true,
-                FormBorderStyle = FormBorderStyle.FixedDialog,
+                FormBorderStyle = FormBorderStyle.None,
                 MaximizeBox = false,
                 BackColor = Color.FromArgb(15, 23, 42),
                 ForeColor = Color.FromArgb(241, 245, 249)
             };
+            form.Paint += (s, e) =>
+            {
+                using (var pen = new Pen(Color.FromArgb(51, 65, 85), 2))
+                    e.Graphics.DrawRectangle(pen, 1, 1, form.Width - 2, form.Height - 2);
+            };
+
+            var header = new Panel
+            {
+                Dock = DockStyle.Top,
+                Height = 46,
+                BackColor = Color.FromArgb(2, 6, 23),
+                Padding = new Padding(12, 8, 12, 8)
+            };
+            float animAngle = 0f;
+            bool isSpinning = false;
+            var animTimer = new System.Windows.Forms.Timer { Interval = 40 };
+            var logoBox = new PictureBox { Left = 12, Top = 9, Width = 28, Height = 28, BackColor = Color.Transparent };
+            logoBox.Paint += (s, e) =>
+            {
+                e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                var col = issues.Count > 0 ? Color.FromArgb(244, 63, 94) : Color.FromArgb(16, 185, 129);
+                using (var b = new SolidBrush(col)) e.Graphics.FillEllipse(b, 3, 3, 22, 22);
+                if (isSpinning)
+                {
+                    using (var p = new Pen(Color.FromArgb(56, 189, 248), 2.5f))
+                        e.Graphics.DrawArc(p, 1, 1, 26, 26, animAngle, 120);
+                }
+                using (var f = new Font("Segoe UI", 9.5f, FontStyle.Bold))
+                using (var tb = new SolidBrush(Color.FromArgb(2, 6, 23)))
+                {
+                    var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                    e.Graphics.DrawString("W", f, tb, new RectangleF(3, 3, 22, 22), sf);
+                }
+            };
+            animTimer.Tick += (s, e) => { animAngle = (animAngle + 18f) % 360f; logoBox.Invalidate(); };
+            form.FormClosed += (s, e) => animTimer.Dispose();
+
+            var titleLbl = new Label
+            {
+                Text = issues.Count > 0 ? string.Format("WriteFlow AI • {0} suggestion(s)", issues.Count) : "WriteFlow AI • Looking good ✓",
+                Left = 48,
+                Top = 13,
+                Width = 370,
+                Height = 22,
+                ForeColor = Color.FromArgb(241, 245, 249),
+                Font = new Font("Segoe UI", 10f, FontStyle.Bold)
+            };
+            var topClose = new Button
+            {
+                Text = "×",
+                Left = 450,
+                Top = 8,
+                Width = 30,
+                Height = 30,
+                FlatStyle = FlatStyle.Flat,
+                BackColor = Color.Transparent,
+                ForeColor = Color.FromArgb(148, 163, 184),
+                Font = new Font("Segoe UI", 12f, FontStyle.Bold),
+                Cursor = Cursors.Hand
+            };
+            topClose.FlatAppearance.BorderSize = 0;
+            topClose.Click += (s, e) => form.Close();
+            header.Controls.AddRange(new Control[] { logoBox, titleLbl, topClose });
 
             var listPanel = new FlowLayoutPanel
             {
@@ -1384,6 +1448,7 @@ namespace WriteFlowWindows
             }
 
             form.Controls.Add(listPanel);
+            form.Controls.Add(header);
             form.Controls.Add(bottom);
             form.ShowDialog();
         }
