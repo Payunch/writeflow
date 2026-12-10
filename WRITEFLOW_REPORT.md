@@ -128,10 +128,9 @@ targets from a measured baseline; do not present targets as achieved results.
 - The WriteFlow mark animates during web checks, extension AI rewrites, Windows
   AI rewrites, Android keyboard rewrites, and Android text-selection rewrites.
   Reduced-motion preferences are respected in the web and extension clients.
-- The Windows client was rebuilt locally as `desktop/windows/WriteFlow_v13.exe`,
-  and `writeflow-extension.zip` was regenerated with the updated extension
-  source.
-- The Oracle web frontend has not been deployed, so the new hosted Icon Studio
-  URL is not live yet. The Android APK also remains unbuilt; no Gradle
-  installation or wrapper is present in this workspace.
+- The Windows client is at `desktop/windows/WriteFlow_v18.exe` (White-Mode card + 1-click Fluent/Professional/Concise),
+  and `writeflow-extension.zip` was regenerated with `contentEditable` + `safeSendMessage` updates.
+- The Oracle web frontend is live at `https://writeflow.141.148.222.24.sslip.io/` (including `/icon-studio.html`).
+- Backend suite passes **32/32 tests**, and the 50-case final holdout (`46` non-style cases) scored **1.0000 precision**, **0.9444 recall**, **0 FP/1,000 words**.
+- The Android APK remains unbuilt; no Gradle installation or wrapper is present in this workspace.
 
