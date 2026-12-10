@@ -1390,19 +1390,22 @@ namespace WriteFlowWindows
             btnClose.Click += (s, e) => form.Close();
             bottom.Controls.Add(btnClose);
 
-            var btnAi = new Button { Text = "✨ AI Rewrite", Width = 128, Height = 28, BackColor = Color.FromArgb(56, 189, 248), ForeColor = Color.FromArgb(2, 6, 23), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) };
             var rewriteMark = new AnimatedBrandMark { Margin = new Padding(5, 3, 3, 3) };
-            btnAi.Click += async (s, e) =>
+            var btnConcise = new Button { Text = "Concise", Width = 68, Height = 28, BackColor = Color.FromArgb(224, 242, 254), ForeColor = Color.FromArgb(3, 105, 161), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) };
+            var btnProf = new Button { Text = "Professional", Width = 90, Height = 28, BackColor = Color.FromArgb(224, 242, 254), ForeColor = Color.FromArgb(3, 105, 161), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) };
+            var btnAi = new Button { Text = "✨ Fluent", Width = 80, Height = 28, BackColor = Color.FromArgb(56, 189, 248), ForeColor = Color.FromArgb(2, 6, 23), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) };
+
+            Action<string, Button> runTone = async (rewriteMode, clickedBtn) =>
             {
-                btnAi.Enabled = false;
-                btnAi.Text = "Working...";
+                _mode = rewriteMode;
+                string origLabel = clickedBtn.Text;
+                clickedBtn.Enabled = false;
+                clickedBtn.Text = "...";
                 rewriteMark.Start();
                 form.Enabled = false;
                 try
                 {
-                    // Stage 1: apply deterministic offline rules first so CoEdIT gets clean base text
                     string stage1 = issues.Count > 0 ? LocalOfflineEngine.ApplyAll(text, issues) : text;
-                    string rewriteMode = _mode;
                     string token = _token;
                     string corrected = await Task.Run(() =>
                     {
@@ -1433,13 +1436,18 @@ namespace WriteFlowWindows
                 {
                     if (!form.IsDisposed) form.Enabled = true;
                     if (!rewriteMark.IsDisposed) rewriteMark.Stop();
-                    if (!btnAi.IsDisposed)
+                    if (!clickedBtn.IsDisposed)
                     {
-                        btnAi.Enabled = true;
-                        btnAi.Text = "✨ AI Rewrite";
+                        clickedBtn.Enabled = true;
+                        clickedBtn.Text = origLabel;
                     }
                 }
             };
+            btnConcise.Click += (s, e) => runTone("concise", btnConcise);
+            btnProf.Click += (s, e) => runTone("professional", btnProf);
+            btnAi.Click += (s, e) => runTone("fluent", btnAi);
+            bottom.Controls.Add(btnConcise);
+            bottom.Controls.Add(btnProf);
             bottom.Controls.Add(btnAi);
             bottom.Controls.Add(rewriteMark);
 
