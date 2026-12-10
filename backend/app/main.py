@@ -551,14 +551,85 @@ def remove_dictionary_word(
 
 @app.get(f"{settings.API_PREFIX}/user/stats")
 def get_writing_stats(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    logs = db.query(CorrectionLog).filter(CorrectionLog.user_id == user.id).all()
-    total_checks = len(logs)
-    accepted_fixes = sum(1 for l in logs if l.accepted)
+    logs = (
+        db.query(CorrectionLog)
+        .filter(CorrectionLog.user_id == user.id)
+        .order_by(CorrectionLog.id.desc())
+        .limit(500)
+        .all()
+    )
+    total_checks = db.query(CorrectionLog).filter(CorrectionLog.user_id == user.id).count()
+    accepted_fixes = (
+        db.query(CorrectionLog)
+        .filter(CorrectionLog.user_id == user.id, CorrectionLog.accepted == True)  # noqa: E712
+        .count()
+    )
     total_words = sum(len((l.original_text or "").split()) for l in logs)
+
+    mode_counts: Counter = Counter()
+    pattern_counts: Counter = Counter()
+    for log in logs:
+        if log.mode:
+            mode_counts[log.mode] += 1
+        orig = (log.original_text or "").strip()
+        corr = (log.corrected_text or "").strip()
+        if not orig or not corr or orig == corr:
+            continue
+        o_words = orig.split()
+        c_words = corr.split()
+        if len(o_words) > 60 or len(c_words) > 60:
+            continue
+        sm = difflib.SequenceMatcher(None, o_words, c_words)
+        for tag, i1, i2, j1, j2 in sm.get_opcodes():
+            if tag == "replace" and 1 <= (i2 - i1) <= 3 and 1 <= (j2 - j1) <= 3:
+                src = " ".join(o_words[i1:i2]).strip(".,!?")
+                dst = " ".join(c_words[j1:j2]).strip(".,!?")
+                if not src or not dst or src.lower() == dst.lower():
+                    continue
+                if len(src.split()) == 1 and (src.lower() in _STOPWORDS or len(src) < 3):
+                    continue
+                pattern_counts[(src.lower(), dst)] += 1
+
+    recurring_patterns = [
+        {
+            "original": src,
+            "replacement": dst,
+            "count": count,
+            "tip": f"You frequently replace '{src}' with '{dst}'.",
+        }
+        for (src, dst), count in pattern_counts.most_common(8)
+    ]
+
+    pref = db.query(UserPreference).filter(UserPreference.user_id == user.id).first()
+    saved_rules = {}
+    ignored_words = []
+    if pref:
+        try:
+            saved_rules = json.loads(pref.rules_json or "{}")
+            ignored_words = json.loads(pref.ignored_json or "[]")
+        except Exception:
+            pass
+    dict_count = (
+        db.query(PersonalDictionaryWord).filter(PersonalDictionaryWord.user_id == user.id).count()
+        + len(ignored_words)
+    )
+
+    watch_out_tip = (
+        f"Top recurring pattern: '{recurring_patterns[0]['original']}' → '{recurring_patterns[0]['replacement']}' ({recurring_patterns[0]['count']}×)."
+        if recurring_patterns
+        else "Keep checking & accepting fixes to build your personal mistake-pattern profile."
+    )
+
     return {
         "total_checks": total_checks,
         "accepted_fixes": accepted_fixes,
         "total_words_checked": total_words,
+        "acceptance_rate": round((accepted_fixes / total_checks) * 100, 1) if total_checks else 0.0,
+        "top_modes": [{"mode": m, "count": c} for m, c in mode_counts.most_common(6)],
+        "recurring_patterns": recurring_patterns,
+        "saved_rules_count": len(saved_rules),
+        "dictionary_count": dict_count,
+        "watch_out_tip": watch_out_tip,
         "consent_enabled": user.data_improvement_consent,
     }
 

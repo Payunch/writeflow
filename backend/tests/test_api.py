@@ -207,7 +207,15 @@ class TestWriteFlowAPI(unittest.TestCase):
 
         r = self.client.get("/api/v1/user/stats", headers=headers)
         self.assertEqual(r.status_code, 200)
-        self.assertGreaterEqual(r.json()["total_checks"], 1)
+        stats_body = r.json()
+        self.assertGreaterEqual(stats_body["total_checks"], 1)
+        self.assertIn("recurring_patterns", stats_body)
+        self.assertIn("top_modes", stats_body)
+        self.assertIn("acceptance_rate", stats_body)
+        self.assertIn("watch_out_tip", stats_body)
+        self.assertTrue(
+            any(p["original"] == "kindly revert back" and p["replacement"] == "please reply" for p in stats_body["recurring_patterns"])
+        )
 
         # Revoke consent -> /check should not create log_id
         r = self.client.patch(

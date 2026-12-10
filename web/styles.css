@@ -290,3 +290,32 @@ select { background-color: #0f172a; }
 @media (prefers-reduced-motion: reduce) {
   .brand-mark.is-generating::after { animation: none; border-color: #34d399; }
 }
+.wf-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.wf-kpi-card {
+  background: #020617;
+  border: 1px solid #1e293b;
+  border-radius: 0.75rem;
+  padding: 0.625rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.wf-kpi-label { font-size: 0.7rem; color: #94a3b8; }
+.wf-kpi-val { font-size: 1.05rem; color: #34d399; font-weight: 700; }
+.wf-bar-track {
+  width: 100%;
+  height: 6px;
+  background: #020617;
+  border-radius: 9999px;
+  overflow: hidden;
+  border: 1px solid #1e293b;
+}
+.wf-bar-fill {
+  height: 100%;
+  background: #10b981;
+  border-radius: 9999px;
+}

@@ -24,6 +24,7 @@
         <option value="cloud">Cloud API (Oracle)</option>
       </select>
       <a href="/icon-studio.html" class="icon-studio-link">Icon Studio</a>
+      <button id="insights-btn" class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 text-xs font-medium">Insights</button>
       <button id="dict-btn" class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs">Dictionary</button>
       <button id="install-btn" class="hidden px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-medium">Install App</button>
       <div id="user-bar" class="hidden items-center gap-2 sm:gap-3 text-sm">
@@ -149,6 +150,10 @@
         </div>
       </div>
       <p id="editor-error" class="hidden text-sm text-rose-400"></p>
+      <div id="predictor-banner" class="hidden p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 flex items-center justify-between gap-2">
+        <span id="predictor-text"></span>
+        <button id="predictor-apply-btn" type="button" class="hidden px-2.5 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold shrink-0">Apply Fix</button>
+      </div>
 
       <div class="grid md:grid-cols-2 gap-4 items-start">
         <!-- Left: Live Underlined Editor + Readability Stats -->
@@ -204,6 +209,43 @@
         </div>
       </div>
     </section>
+
+    <!-- Writing Insights & Mistake-Pattern Predictor Modal -->
+    <div id="insights-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="font-semibold text-base">Writing Insights &amp; Mistake Predictor</h2>
+          <button id="close-insights" class="text-slate-400 hover:text-white text-sm">Close</button>
+        </div>
+        <div class="wf-kpi-grid">
+          <div class="wf-kpi-card">
+            <span class="wf-kpi-label">Checks</span>
+            <strong id="ins-checks" class="wf-kpi-val">0</strong>
+          </div>
+          <div class="wf-kpi-card">
+            <span class="wf-kpi-label">Fixes Applied</span>
+            <strong id="ins-fixes" class="wf-kpi-val">0</strong>
+          </div>
+          <div class="wf-kpi-card">
+            <span class="wf-kpi-label">Words</span>
+            <strong id="ins-words" class="wf-kpi-val">0</strong>
+          </div>
+          <div class="wf-kpi-card">
+            <span class="wf-kpi-label">Accept Rate</span>
+            <strong id="ins-rate" class="wf-kpi-val">0%</strong>
+          </div>
+        </div>
+        <p id="insights-tip" class="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/30 rounded-lg p-3"></p>
+        <div class="space-y-2">
+          <h3 class="text-xs font-semibold text-slate-300 uppercase tracking-wider">Recurring Mistake Patterns</h3>
+          <ul id="insights-patterns" class="space-y-1.5 text-xs max-h-40 overflow-y-auto"></ul>
+        </div>
+        <div class="space-y-2">
+          <h3 class="text-xs font-semibold text-slate-300 uppercase tracking-wider">Style Breakdown</h3>
+          <div id="insights-modes" class="space-y-1.5 text-xs"></div>
+        </div>
+      </div>
+    </div>
 
     <!-- Personal Dictionary Modal -->
     <div id="dict-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">

@@ -61,6 +61,7 @@ function updateView() {
     userBar.classList.add("flex");
     userEmailEl.textContent = email || "";
     syncDictionaryFromServer();
+    refreshInsightsData();
   } else if (isGuestMode) {
     authSection.classList.add("hidden");
     editorSection.classList.remove("hidden");
@@ -247,8 +248,122 @@ if (undoBtn) {
   };
 }
 
+function getLocalPersonalRules() {
+  try {
+    return JSON.parse(localStorage.getItem("writeflow_personal_rules") || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalPersonalRules(rules) {
+  localStorage.setItem("writeflow_personal_rules", JSON.stringify(rules || {}));
+}
+
+function getLocalInsightsState() {
+  try {
+    return JSON.parse(localStorage.getItem("writeflow_insights") || '{"checks":0,"fixes":0,"words":0,"patterns":{},"modes":{}}');
+  } catch {
+    return { checks: 0, fixes: 0, words: 0, patterns: {}, modes: {} };
+  }
+}
+
+function recordLocalCheck(text, mode) {
+  const st = getLocalInsightsState();
+  st.checks += 1;
+  st.words += text.trim() ? text.trim().split(/\s+/).length : 0;
+  st.modes[mode] = (st.modes[mode] || 0) + 1;
+  localStorage.setItem("writeflow_insights", JSON.stringify(st));
+}
+
+function recordLocalPattern(original, replacement) {
+  const orig = (original || "").trim();
+  const rep = (replacement || "").trim();
+  if (!orig || !rep || orig.toLowerCase() === rep.toLowerCase() || orig.split(/\s+/).length > 4) return;
+  const st = getLocalInsightsState();
+  st.fixes += 1;
+  const key = `${orig.toLowerCase()}|||${rep}`;
+  st.patterns[key] = (st.patterns[key] || 0) + 1;
+  localStorage.setItem("writeflow_insights", JSON.stringify(st));
+}
+
+let cachedRecurringPatterns = [];
+
+function escapeRegex(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function updatePredictorBanner(text) {
+  const banner = document.getElementById("predictor-banner");
+  const textEl = document.getElementById("predictor-text");
+  const applyBtn = document.getElementById("predictor-apply-btn");
+  if (!banner || !textEl || !applyBtn) return;
+
+  const personal = getLocalPersonalRules();
+  const candidates = [
+    ...Object.entries(personal).map(([original, replacement]) => ({ original, replacement, count: 0, saved: true })),
+    ...cachedRecurringPatterns,
+  ];
+  const localPatterns = getLocalInsightsState().patterns || {};
+  for (const [key, count] of Object.entries(localPatterns)) {
+    const [orig, rep] = key.split("|||");
+    if (orig && rep && count >= 2 && !candidates.some((c) => c.original.toLowerCase() === orig)) {
+      candidates.push({ original: orig, replacement: rep, count });
+    }
+  }
+
+  for (const cand of candidates) {
+    if (!cand.original || !cand.replacement) continue;
+    const rx = new RegExp(`\\b${escapeRegex(cand.original)}\\b`, "i");
+    const m = rx.exec(text);
+    if (m) {
+      textEl.textContent = `Mistake-Pattern Predictor: You often replace "${m[0]}" with "${cand.replacement}".`;
+      applyBtn.classList.remove("hidden");
+      applyBtn.onclick = () => {
+        pushUndoState();
+        inputEl.value = text.slice(0, m.index) + cand.replacement + text.slice(m.index + m[0].length);
+        recordLocalPattern(m[0], cand.replacement);
+        banner.classList.add("hidden");
+        runCheck();
+      };
+      banner.classList.remove("hidden");
+      return;
+    }
+  }
+  banner.classList.add("hidden");
+}
+
+async function savePersonalRule(original, replacement) {
+  const orig = (original || "").trim().toLowerCase();
+  const rep = (replacement || "").trim();
+  if (!orig || !rep) return;
+  const rules = getLocalPersonalRules();
+  rules[orig] = rep;
+  saveLocalPersonalRules(rules);
+
+  const token = localStorage.getItem("writeflow_token");
+  if (token) {
+    try {
+      const getRes = await fetch(apiUrl("/preferences"), {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const pref = getRes.ok ? await getRes.json() : { rules: {}, ignored: [] };
+      const mergedRules = { ...(pref.rules || {}), [orig]: rep };
+      await fetch(apiUrl("/preferences"), {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ rules: mergedRules, ignored: pref.ignored || [] }),
+      });
+    } catch {}
+  }
+}
+
 function runOfflineLocalCheck(text) {
   const dict = new Set(getLocalDict());
+  const personal = getLocalPersonalRules();
   const issues = [];
   const addIssue = (offset, length, category, message, replacements) => {
     const slice = text.slice(offset, offset + length);
@@ -256,6 +371,17 @@ function runOfflineLocalCheck(text) {
     if (issues.some((i) => !(offset + length <= i.offset || offset >= i.offset + i.length))) return;
     issues.push({ offset, length, category, message, replacements });
   };
+  for (const [origRule, repRule] of Object.entries(personal)) {
+    if (!origRule || !repRule) continue;
+    const prx = new RegExp(`\\b${escapeRegex(origRule)}\\b`, "gi");
+    let pm;
+    while ((pm = prx.exec(text)) !== null) {
+      const rep = pm[0][0] === pm[0][0].toUpperCase() && repRule[0] === repRule[0].toLowerCase()
+        ? repRule[0].toUpperCase() + repRule.slice(1)
+        : repRule;
+      addIssue(pm.index, pm[0].length, "Learned", `Personal rule: '${pm[0]}' → '${rep}'`, [rep]);
+    }
+  }
   const rules = [
     [/\b(still\s+not\s+worked)\b/gi, "Correctness", (m) => (m[0] === "S" ? "Still not working" : "still not working"), "Use continuous or present-perfect form."],
     [/\b(wasn't|wasnt|was\s+not|weren't|werent|were\s+not)\s+(worked|work)\b/gi, "Correctness", (m) => (m[0] === "W" ? "Didn't work" : "didn't work"), "Use 'didn't work'."],
@@ -406,7 +532,9 @@ function applySingleIssue(issue, replacement) {
   const start = issue.offset;
   const end = start + issue.length;
   if (start < 0 || end > text.length) return;
+  const origSlice = text.slice(start, end);
   pushUndoState();
+  recordLocalPattern(origSlice, replacement);
   inputEl.value = text.slice(0, start) + replacement + text.slice(end);
   sendFeedback(true);
   runCheck();
@@ -546,6 +674,8 @@ async function runCheck() {
   brandMark.setAttribute("aria-busy", "true");
   checkStatusEl.textContent = "Checking...";
   editorError.classList.add("hidden");
+  recordLocalCheck(rawText, modeSelect.value);
+  updatePredictorBanner(rawText);
 
   try {
     const token = localStorage.getItem("writeflow_token");
@@ -629,6 +759,7 @@ if (typeof ResizeObserver !== "undefined" && backdropEl) {
 inputEl.addEventListener("input", () => {
   renderHighlights(inputEl.value, []);
   renderStats(null, inputEl.value);
+  updatePredictorBanner(inputEl.value);
   clearTimeout(autoCheckTimer);
   if (!autoCheckToggle.checked) return;
   if (!inputEl.value.trim()) {
@@ -658,6 +789,7 @@ fixAllBtn.onclick = () => {
     const start = iss.offset;
     const end = start + iss.length;
     if (start >= 0 && end <= updated.length && end <= lastStart) {
+      recordLocalPattern(updated.slice(start, end), iss.replacements[0]);
       updated = updated.slice(0, start) + iss.replacements[0] + updated.slice(end);
       lastStart = start;
     }
@@ -820,6 +952,128 @@ document.getElementById("delete-account-btn").onclick = async () => {
     updateView();
   }
 };
+
+// Writing Insights & Mistake-Pattern Predictor Modal
+const insightsModal = document.getElementById("insights-modal");
+const insightsBtn = document.getElementById("insights-btn");
+
+function buildLocalInsightsPayload() {
+  const st = getLocalInsightsState();
+  const patterns = Object.entries(st.patterns || {})
+    .map(([k, count]) => {
+      const [original, replacement] = k.split("|||");
+      return { original, replacement, count };
+    })
+    .filter((p) => p.original && p.replacement)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 8);
+  const topModes = Object.entries(st.modes || {})
+    .map(([mode, count]) => ({ mode, count }))
+    .sort((a, b) => b.count - a.count);
+  return {
+    total_checks: st.checks || 0,
+    accepted_fixes: st.fixes || 0,
+    total_words_checked: st.words || 0,
+    acceptance_rate: st.checks ? Math.round(((st.fixes || 0) / st.checks) * 1000) / 10 : 0,
+    recurring_patterns: patterns,
+    top_modes: topModes,
+    watch_out_tip: patterns.length
+      ? `Top local pattern: '${patterns[0].original}' → '${patterns[0].replacement}' (${patterns[0].count}×).`
+      : "Apply suggestions in the editor to build your personal mistake-pattern predictor.",
+  };
+}
+
+function renderInsights(data) {
+  document.getElementById("ins-checks").textContent = String(data.total_checks || 0);
+  document.getElementById("ins-fixes").textContent = String(data.accepted_fixes || 0);
+  document.getElementById("ins-words").textContent = String(data.total_words_checked || 0);
+  document.getElementById("ins-rate").textContent = `${data.acceptance_rate || 0}%`;
+  document.getElementById("insights-tip").textContent = data.watch_out_tip || "";
+
+  cachedRecurringPatterns = data.recurring_patterns || [];
+  const patEl = document.getElementById("insights-patterns");
+  patEl.innerHTML = "";
+  const savedRules = getLocalPersonalRules();
+  if (!cachedRecurringPatterns.length) {
+    patEl.innerHTML = `<li class="text-slate-400">No recurring patterns recorded yet.</li>`;
+  } else {
+    cachedRecurringPatterns.forEach((p) => {
+      const li = document.createElement("li");
+      li.className = "flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-950 border border-slate-800";
+      const left = document.createElement("span");
+      left.innerHTML = `<span class="text-rose-300" style="text-decoration:line-through;">${escapeHtml(p.original)}</span> → <span class="text-emerald-300 font-semibold">${escapeHtml(p.replacement)}</span> <span class="text-slate-400">(${p.count}×)</span>`;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const already = Boolean(savedRules[p.original.toLowerCase()]);
+      btn.className = already ? "wf-card-action" : "wf-pill-btn";
+      btn.textContent = already ? "Saved" : "Save Rule";
+      btn.disabled = already;
+      btn.onclick = async () => {
+        await savePersonalRule(p.original, p.replacement);
+        btn.textContent = "Saved";
+        btn.disabled = true;
+        btn.className = "wf-card-action";
+        if (inputEl.value.trim()) updatePredictorBanner(inputEl.value);
+      };
+      li.append(left, btn);
+      patEl.appendChild(li);
+    });
+  }
+
+  const modesEl = document.getElementById("insights-modes");
+  modesEl.innerHTML = "";
+  const modes = data.top_modes || [];
+  if (!modes.length) {
+    modesEl.innerHTML = `<p class="text-slate-400">No checks recorded yet.</p>`;
+  } else {
+    const maxCount = Math.max(...modes.map((m) => m.count), 1);
+    modes.forEach((m) => {
+      const wrap = document.createElement("div");
+      wrap.className = "space-y-1";
+      const row = document.createElement("div");
+      row.className = "flex justify-between text-slate-300";
+      row.innerHTML = `<span class="capitalize">${escapeHtml(m.mode)}</span><span class="text-slate-400">${m.count}</span>`;
+      const track = document.createElement("div");
+      track.className = "wf-bar-track";
+      const fill = document.createElement("div");
+      fill.className = "wf-bar-fill";
+      fill.style.width = `${Math.round((m.count / maxCount) * 100)}%`;
+      track.appendChild(fill);
+      wrap.append(row, track);
+      modesEl.appendChild(wrap);
+    });
+  }
+}
+
+async function refreshInsightsData() {
+  const token = localStorage.getItem("writeflow_token");
+  if (!token) {
+    const localData = buildLocalInsightsPayload();
+    cachedRecurringPatterns = localData.recurring_patterns;
+    return localData;
+  }
+  try {
+    const res = await fetch(apiUrl("/user/stats"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.ok) {
+      const serverData = await res.json();
+      cachedRecurringPatterns = serverData.recurring_patterns || [];
+      return serverData;
+    }
+  } catch {}
+  return buildLocalInsightsPayload();
+}
+
+if (insightsBtn && insightsModal) {
+  insightsBtn.onclick = async () => {
+    insightsModal.classList.remove("hidden");
+    renderInsights(buildLocalInsightsPayload());
+    const data = await refreshInsightsData();
+    renderInsights(data);
+  };
+  document.getElementById("close-insights").onclick = () => insightsModal.classList.add("hidden");
+}
 
 // Personal Dictionary Modal
 const dictModal = document.getElementById("dict-modal");
