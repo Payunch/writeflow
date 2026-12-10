@@ -686,7 +686,7 @@ namespace WriteFlowWindows
             TopMost = true;
             Width = 72;
             Height = 32;
-            BackColor = Color.FromArgb(15, 23, 42);
+            BackColor = Color.White;
             DoubleBuffered = true;
             Cursor = Cursors.Hand;
 
@@ -720,11 +720,11 @@ namespace WriteFlowWindows
             }
 
             using (var wfFont = new Font("Segoe UI", 9f, FontStyle.Bold))
-            using (var darkBrush = new SolidBrush(Color.FromArgb(2, 6, 23)))
-            using (var txtBrush = new SolidBrush(Color.FromArgb(241, 245, 249)))
+            using (var whiteBrush = new SolidBrush(Color.White))
+            using (var txtBrush = new SolidBrush(Color.FromArgb(15, 23, 42)))
             {
                 var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-                e.Graphics.DrawString("W", wfFont, darkBrush, new RectangleF(5, 5, 22, 22), sf);
+                e.Graphics.DrawString("W", wfFont, whiteBrush, new RectangleF(5, 5, 22, 22), sf);
                 string label = _checking ? "..." : (_issueCount > 0 ? _issueCount.ToString() : "✓");
                 e.Graphics.DrawString(label, wfFont, txtBrush, new RectangleF(29, 4, 38, 24), sf);
             }
@@ -1221,12 +1221,12 @@ namespace WriteFlowWindows
                 TopMost = true,
                 FormBorderStyle = FormBorderStyle.None,
                 MaximizeBox = false,
-                BackColor = Color.FromArgb(15, 23, 42),
-                ForeColor = Color.FromArgb(241, 245, 249)
+                BackColor = Color.White,
+                ForeColor = Color.FromArgb(15, 23, 42)
             };
             form.Paint += (s, e) =>
             {
-                using (var pen = new Pen(Color.FromArgb(51, 65, 85), 2))
+                using (var pen = new Pen(Color.FromArgb(203, 213, 225), 2))
                     e.Graphics.DrawRectangle(pen, 1, 1, form.Width - 2, form.Height - 2);
             };
 
@@ -1234,7 +1234,7 @@ namespace WriteFlowWindows
             {
                 Dock = DockStyle.Top,
                 Height = 46,
-                BackColor = Color.FromArgb(2, 6, 23),
+                BackColor = Color.FromArgb(248, 250, 252),
                 Padding = new Padding(12, 8, 12, 8)
             };
             float animAngle = 0f;
@@ -1268,7 +1268,7 @@ namespace WriteFlowWindows
                 Top = 13,
                 Width = 370,
                 Height = 22,
-                ForeColor = Color.FromArgb(241, 245, 249),
+                ForeColor = Color.FromArgb(15, 23, 42),
                 Font = new Font("Segoe UI", 10f, FontStyle.Bold)
             };
             var topClose = new Button
@@ -1303,7 +1303,7 @@ namespace WriteFlowWindows
                 {
                     Text = "✓ No offline grammar or spelling issues found.\r\nYou can also run Cloud AI Rewrite below when online.",
                     AutoSize = true,
-                    ForeColor = Color.FromArgb(148, 163, 184),
+                    ForeColor = Color.FromArgb(71, 85, 105),
                     Font = new Font("Segoe UI", 9.5f)
                 });
             }
@@ -1316,7 +1316,7 @@ namespace WriteFlowWindows
                     {
                         Width = 430,
                         Height = 62,
-                        BackColor = Color.FromArgb(2, 6, 23),
+                        BackColor = Color.FromArgb(248, 250, 252),
                         Margin = new Padding(0, 0, 0, 8),
                         Padding = new Padding(8)
                     };
@@ -1327,7 +1327,7 @@ namespace WriteFlowWindows
                         Top = 6,
                         Width = 310,
                         Height = 48,
-                        ForeColor = Color.FromArgb(226, 232, 240),
+                        ForeColor = Color.FromArgb(15, 23, 42),
                         Font = new Font("Segoe UI", 8.5f)
                     };
                     var btnFix = new Button
@@ -1350,7 +1350,7 @@ namespace WriteFlowWindows
                         Width = 28,
                         Height = 30,
                         BackColor = Color.FromArgb(30, 41, 59),
-                        ForeColor = Color.FromArgb(148, 163, 184),
+                        ForeColor = Color.FromArgb(71, 85, 105),
                         FlatStyle = FlatStyle.Flat,
                         Font = new Font("Segoe UI", 9f, FontStyle.Bold)
                     };
@@ -1383,10 +1383,10 @@ namespace WriteFlowWindows
                 Height = 46,
                 FlowDirection = FlowDirection.RightToLeft,
                 Padding = new Padding(8),
-                BackColor = Color.FromArgb(2, 6, 23)
+                BackColor = Color.FromArgb(248, 250, 252)
             };
 
-            var btnClose = new Button { Text = "Close", Width = 75, Height = 28, BackColor = Color.FromArgb(30, 41, 59), ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+            var btnClose = new Button { Text = "Close", Width = 75, Height = 28, BackColor = Color.FromArgb(226, 232, 240), ForeColor = Color.FromArgb(15, 23, 42), FlatStyle = FlatStyle.Flat };
             btnClose.Click += (s, e) => form.Close();
             bottom.Controls.Add(btnClose);
 
