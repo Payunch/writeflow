@@ -13,6 +13,7 @@ class Settings(BaseSettings):
 
     # 2-stage grammar/LLM backends (Oracle Cloud Always Free)
     LANGUAGETOOL_URL: str = "https://api.languagetool.org/v2/check"
+    COEDIT_URL: str = ""
     OLLAMA_URL: str = "http://127.0.0.1:11434/api/generate"
     OLLAMA_MODEL: str = "gemma3:4b"
     LLM_API_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"

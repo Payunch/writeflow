@@ -98,6 +98,8 @@ def _normalize_category(raw: str, rule_id: str = "") -> str:
         return "Spelling"
     if "clarity" in low or "passive" in low or "concis" in low or "wordi" in low:
         return "Clarity"
+    if "delivery" in low:
+        return "Delivery"
     if "style" in low or "tone" in low or "hedge" in low or "confid" in low:
         return "Style"
     return "Correctness"
@@ -286,6 +288,16 @@ async def rewrite_with_llm(text: str, mode: str = "fluent", lang: str = "en-US")
         f"Text:\n{text}"
     )
     try:
+        if settings.COEDIT_URL:
+            async with httpx.AsyncClient(timeout=25.0) as client:
+                resp = await client.post(
+                    settings.COEDIT_URL,
+                    json={"text": text, "mode": mode},
+                )
+                if resp.status_code == 200:
+                    out = (resp.json().get("corrected") or "").strip()
+                    if out:
+                        return re.sub(r'^["\']|["\']$', "", out)
         if settings.LLM_API_KEY:
             async with httpx.AsyncClient(timeout=25.0) as client:
                 resp = await client.post(

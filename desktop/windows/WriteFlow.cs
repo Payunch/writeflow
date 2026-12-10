@@ -221,6 +221,107 @@ namespace WriteFlowWindows
                 catch { }
             });
         }
+
+        public static void SyncDictionaryWordAsync(string apiBase, string token, string word)
+        {
+            if (string.IsNullOrEmpty(token) || string.IsNullOrWhiteSpace(word)) return;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create(apiBase + "/dictionary");
+                    req.Method = "POST";
+                    req.Timeout = 8000;
+                    req.ContentType = "application/json";
+                    req.Headers["Authorization"] = "Bearer " + token;
+                    string payload = _json.Serialize(new Dictionary<string, object> { { "word", word.Trim() } });
+                    byte[] bytes = Encoding.UTF8.GetBytes(payload);
+                    using (var stream = req.GetRequestStream()) stream.Write(bytes, 0, bytes.Length);
+                    using (var resp = (HttpWebResponse)req.GetResponse()) { }
+                }
+                catch { }
+            });
+        }
+
+        public static void SyncPreferencesAsync(string apiBase, string token)
+        {
+            if (string.IsNullOrEmpty(token)) return;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    var req = (HttpWebRequest)WebRequest.Create(apiBase + "/preferences");
+                    req.Timeout = 8000;
+                    req.Headers["Authorization"] = "Bearer " + token;
+                    using (var resp = (HttpWebResponse)req.GetResponse())
+                    using (var reader = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    {
+                        var data = _json.Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
+                        if (data != null)
+                        {
+                            var rules = data.ContainsKey("rules") ? data["rules"] as Dictionary<string, object> : null;
+                            var ignored = data.ContainsKey("ignored") ? data["ignored"] as System.Collections.IEnumerable : null;
+                            lock (_lock)
+                            {
+                                if (rules != null)
+                                {
+                                    foreach (var kv in rules)
+                                    {
+                                        if (!string.IsNullOrWhiteSpace(kv.Key) && kv.Value != null)
+                                            _personal[kv.Key.Trim()] = kv.Value.ToString().Trim();
+                                    }
+                                    if (!string.IsNullOrEmpty(_appDir))
+                                        File.WriteAllText(Path.Combine(_appDir, "personal_rules.json"), _json.Serialize(_personal), Encoding.UTF8);
+                                }
+                                if (ignored != null)
+                                {
+                                    foreach (var item in ignored)
+                                    {
+                                        string w = (item ?? "").ToString().Trim();
+                                        if (!string.IsNullOrEmpty(w)) _ignored.Add(w);
+                                    }
+                                    if (!string.IsNullOrEmpty(_appDir))
+                                        File.WriteAllText(Path.Combine(_appDir, "personal_dict.json"), _json.Serialize(new List<string>(_ignored)), Encoding.UTF8);
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            });
+        }
+
+        public static void PushPreferencesAsync(string apiBase, string token)
+        {
+            if (string.IsNullOrEmpty(token)) return;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    Dictionary<string, string> rulesCopy;
+                    List<string> ignoredCopy;
+                    lock (_lock)
+                    {
+                        rulesCopy = new Dictionary<string, string>(_personal, StringComparer.OrdinalIgnoreCase);
+                        ignoredCopy = new List<string>(_ignored);
+                    }
+                    var req = (HttpWebRequest)WebRequest.Create(apiBase + "/preferences");
+                    req.Method = "PUT";
+                    req.Timeout = 8000;
+                    req.ContentType = "application/json";
+                    req.Headers["Authorization"] = "Bearer " + token;
+                    string payload = _json.Serialize(new Dictionary<string, object>
+                    {
+                        { "rules", rulesCopy },
+                        { "ignored", ignoredCopy }
+                    });
+                    byte[] bytes = Encoding.UTF8.GetBytes(payload);
+                    using (var stream = req.GetRequestStream()) stream.Write(bytes, 0, bytes.Length);
+                    using (var resp = (HttpWebResponse)req.GetResponse()) { }
+                }
+                catch { }
+            });
+        }
     }
 
     public static class LocalOfflineEngine
@@ -843,7 +944,10 @@ namespace WriteFlowWindows
 
     public class TrayAppContext : ApplicationContext
     {
-        private const string ApiBase = "https://writeflow.141.148.222.24.sslip.io/api/v1";
+        private const string CloudApiBase = "https://writeflow.141.148.222.24.sslip.io/api/v1";
+        private const string LocalApiBase = "http://127.0.0.1:8001/api/v1";
+        private const string CloudWebBase = "https://writeflow.141.148.222.24.sslip.io";
+        private const string LocalWebBase = "http://127.0.0.1:8001";
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunAppName = "WriteFlowAI";
         private const int HOTKEY_ID = 9001;
@@ -892,29 +996,39 @@ namespace WriteFlowWindows
         private readonly FloatingPillForm _pill;
         private readonly System.Windows.Forms.Timer _watchTimer;
         private readonly string _tokenPath;
+        private readonly string _backendModePath;
         private string _token;
         private string _mode = "fluent";
         private string _lang = "en-US";
         private bool _autoWatch = true;
+        private bool _useLocalBackend = false;
 
         private AutomationElement _lastTargetEl;
         private IntPtr _lastTargetHwnd = IntPtr.Zero;
         private string _lastText = "";
         private List<LocalIssue> _lastIssues = new List<LocalIssue>();
         private Rectangle _lastRect = Rectangle.Empty;
+        private string _undoText = null;
+        private AutomationElement _undoEl = null;
+        private IntPtr _undoHwnd = IntPtr.Zero;
         private bool _popupOpen = false;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
-        private const string IconStudioUrl = "https://writeflow.141.148.222.24.sslip.io/icon-studio.html";
+
+        private string ActiveApiBase { get { return _useLocalBackend ? LocalApiBase : CloudApiBase; } }
+        private string ActiveWebBase { get { return _useLocalBackend ? LocalWebBase : CloudWebBase; } }
 
         public TrayAppContext()
         {
             string appDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WriteFlow");
             Directory.CreateDirectory(appDir);
             _tokenPath = Path.Combine(appDir, "token.txt");
+            _backendModePath = Path.Combine(appDir, "backend_mode.txt");
             if (File.Exists(_tokenPath)) _token = File.ReadAllText(_tokenPath).Trim();
+            if (File.Exists(_backendModePath)) _useLocalBackend = File.ReadAllText(_backendModePath).Trim() == "local";
 
             LearnedRuleStore.Init(appDir);
-            LearnedRuleStore.SyncCloudRulesAsync(ApiBase);
+            LearnedRuleStore.SyncCloudRulesAsync(ActiveApiBase);
+            LearnedRuleStore.SyncPreferencesAsync(ActiveApiBase, _token);
             EnsureLocalCoeditServerAsync();
             EnsureAutoStart(true);
 
@@ -992,9 +1106,10 @@ namespace WriteFlowWindows
             menu.Items.Add(startupItem);
 
             menu.Items.Add("Check Selected Text Now", null, (s, e) => OnHotkeyPressed());
+            menu.Items.Add("Undo Last Fix", null, (s, e) => PerformUndo());
 
             var modeMenu = new ToolStripMenuItem("AI Style");
-            foreach (string m in new[] { "fluent", "professional", "concise" })
+            foreach (string m in new[] { "fluent", "professional", "concise", "executive", "casual", "academic" })
             {
                 string modeCopy = m;
                 var item = new ToolStripMenuItem(modeCopy) { Checked = (_mode == modeCopy) };
@@ -1021,13 +1136,29 @@ namespace WriteFlowWindows
             }
             menu.Items.Add(langMenu);
 
+            var localBackendItem = new ToolStripMenuItem("Use Local Server (127.0.0.1:8001)") { Checked = _useLocalBackend };
+            localBackendItem.Click += (s, e) =>
+            {
+                _useLocalBackend = !_useLocalBackend;
+                localBackendItem.Checked = _useLocalBackend;
+                try { File.WriteAllText(_backendModePath, _useLocalBackend ? "local" : "cloud"); } catch { }
+                LearnedRuleStore.SyncCloudRulesAsync(ActiveApiBase);
+                LearnedRuleStore.SyncPreferencesAsync(ActiveApiBase, _token);
+            };
+            menu.Items.Add(localBackendItem);
+
             menu.Items.Add("Word Preferences & Dictionary...", null, (s, e) => ShowWordPreferencesDialog());
             menu.Items.Add("Sign In (for Cloud AI Rewrite)...", null, (s, e) => ShowLoginDialog());
+            menu.Items.Add("Open Web Editor...", null, (s, e) =>
+            {
+                try { Process.Start(new ProcessStartInfo { FileName = ActiveWebBase + "/", UseShellExecute = true }); }
+                catch (Exception ex) { MessageBox.Show("Could not open Web Editor: " + ex.Message, "WriteFlow AI", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            });
             menu.Items.Add("Open Icon Studio...", null, (s, e) =>
             {
                 try
                 {
-                    Process.Start(new ProcessStartInfo { FileName = IconStudioUrl, UseShellExecute = true });
+                    Process.Start(new ProcessStartInfo { FileName = ActiveWebBase + "/icon-studio.html", UseShellExecute = true });
                 }
                 catch (Exception ex)
                 {
@@ -1179,17 +1310,43 @@ namespace WriteFlowWindows
 
             if (hwnd != IntPtr.Zero)
             {
+                string previousClipboard = null;
                 try
                 {
+                    if (Clipboard.ContainsText()) previousClipboard = Clipboard.GetText();
                     Clipboard.SetText(newText);
                     SetForegroundWindow(hwnd);
                     Thread.Sleep(100);
                     SendKeys.SendWait("^a^v");
+                    if (!string.IsNullOrEmpty(previousClipboard))
+                    {
+                        Thread.Sleep(120);
+                        Clipboard.SetText(previousClipboard);
+                    }
                     return true;
                 }
                 catch { }
             }
             return false;
+        }
+
+        private void PerformUndo()
+        {
+            if (string.IsNullOrEmpty(_undoText) || _undoHwnd == IntPtr.Zero)
+            {
+                _trayIcon.ShowBalloonTip(1500, "WriteFlow AI", "Nothing to undo yet.", ToolTipIcon.Info);
+                return;
+            }
+            string restore = _undoText;
+            var el = _undoEl;
+            var hwnd = _undoHwnd;
+            _undoText = null;
+            if (WriteElementText(el, hwnd, restore))
+            {
+                _lastText = restore;
+                _lastIssues = LocalOfflineEngine.Check(restore);
+                _trayIcon.ShowBalloonTip(1500, "WriteFlow AI", "Restored previous text.", ToolTipIcon.Info);
+            }
         }
 
         private void OnPillClicked()
@@ -1215,8 +1372,8 @@ namespace WriteFlowWindows
             var form = new Form
             {
                 Text = issues.Count > 0 ? string.Format("WriteFlow AI — {0} suggestion(s)", issues.Count) : "WriteFlow AI — Looking good ✓",
-                Width = 490,
-                Height = 380,
+                Width = 540,
+                Height = 420,
                 StartPosition = FormStartPosition.CenterScreen,
                 TopMost = true,
                 FormBorderStyle = FormBorderStyle.None,
@@ -1274,7 +1431,7 @@ namespace WriteFlowWindows
             var topClose = new Button
             {
                 Text = "×",
-                Left = 450,
+                Left = 500,
                 Top = 8,
                 Width = 30,
                 Height = 30,
@@ -1314,7 +1471,7 @@ namespace WriteFlowWindows
                     var issCopy = iss;
                     var row = new Panel
                     {
-                        Width = 430,
+                        Width = 486,
                         Height = 62,
                         BackColor = Color.FromArgb(248, 250, 252),
                         Margin = new Padding(0, 0, 0, 8),
@@ -1325,17 +1482,17 @@ namespace WriteFlowWindows
                         Text = string.Format("[{0}] {1}", issCopy.Category, issCopy.Message),
                         Left = 8,
                         Top = 6,
-                        Width = 310,
+                        Width = 336,
                         Height = 48,
                         ForeColor = Color.FromArgb(15, 23, 42),
                         Font = new Font("Segoe UI", 8.5f)
                     };
                     var btnFix = new Button
                     {
-                        Text = issCopy.Replacement,
-                        Left = 304,
+                        Text = string.IsNullOrEmpty(issCopy.Replacement) ? "Remove" : issCopy.Replacement,
+                        Left = 350,
                         Top = 14,
-                        Width = 86,
+                        Width = 96,
                         Height = 30,
                         BackColor = Color.FromArgb(16, 185, 129),
                         ForeColor = Color.FromArgb(2, 6, 23),
@@ -1345,11 +1502,11 @@ namespace WriteFlowWindows
                     var btnIgnore = new Button
                     {
                         Text = "×",
-                        Left = 394,
+                        Left = 452,
                         Top = 14,
                         Width = 28,
                         Height = 30,
-                        BackColor = Color.FromArgb(30, 41, 59),
+                        BackColor = Color.FromArgb(226, 232, 240),
                         ForeColor = Color.FromArgb(71, 85, 105),
                         FlatStyle = FlatStyle.Flat,
                         Font = new Font("Segoe UI", 9f, FontStyle.Bold)
@@ -1357,14 +1514,20 @@ namespace WriteFlowWindows
                     btnIgnore.Click += (s, e) =>
                     {
                         LearnedRuleStore.IgnoreWord(issCopy.Original);
+                        LearnedRuleStore.SyncDictionaryWordAsync(ActiveApiBase, _token, issCopy.Original);
+                        LearnedRuleStore.PushPreferencesAsync(ActiveApiBase, _token);
                         _lastIssues = LocalOfflineEngine.Check(text);
                         form.Close();
                     };
                     btnFix.Click += (s, e) =>
                     {
+                        _undoText = text;
+                        _undoEl = targetEl;
+                        _undoHwnd = targetHwnd;
                         string updated = text.Substring(0, issCopy.Offset) + issCopy.Replacement + text.Substring(issCopy.Offset + issCopy.Length);
                         LearnedRuleStore.RememberPersonal(issCopy.Original, issCopy.Replacement);
-                        LearnedRuleStore.SyncLearnAsync(ApiBase, _token, issCopy.Original, issCopy.Replacement, _mode);
+                        LearnedRuleStore.SyncLearnAsync(ActiveApiBase, _token, issCopy.Original, issCopy.Replacement, _mode);
+                        LearnedRuleStore.PushPreferencesAsync(ActiveApiBase, _token);
                         WriteElementText(targetEl, targetHwnd, updated);
                         _lastText = updated;
                         _lastIssues = LocalOfflineEngine.Check(updated);
@@ -1380,17 +1543,27 @@ namespace WriteFlowWindows
             var bottom = new FlowLayoutPanel
             {
                 Dock = DockStyle.Bottom,
-                Height = 46,
+                Height = 80,
                 FlowDirection = FlowDirection.RightToLeft,
                 Padding = new Padding(8),
                 BackColor = Color.FromArgb(248, 250, 252)
             };
 
-            var btnClose = new Button { Text = "Close", Width = 75, Height = 28, BackColor = Color.FromArgb(226, 232, 240), ForeColor = Color.FromArgb(15, 23, 42), FlatStyle = FlatStyle.Flat };
+            var btnClose = new Button { Text = "Close", Width = 68, Height = 28, BackColor = Color.FromArgb(226, 232, 240), ForeColor = Color.FromArgb(15, 23, 42), FlatStyle = FlatStyle.Flat };
             btnClose.Click += (s, e) => form.Close();
             bottom.Controls.Add(btnClose);
 
             var rewriteMark = new AnimatedBrandMark { Margin = new Padding(5, 3, 3, 3) };
+            var extraToneBox = new ComboBox
+            {
+                Width = 96,
+                Height = 28,
+                DropDownStyle = ComboBoxStyle.DropDownList,
+                Font = new Font("Segoe UI", 8.5f)
+            };
+            extraToneBox.Items.AddRange(new object[] { "executive", "casual", "academic" });
+            extraToneBox.SelectedIndex = 0;
+            var btnExtraTone = new Button { Text = "Apply Tone", Width = 80, Height = 28, BackColor = Color.FromArgb(224, 242, 254), ForeColor = Color.FromArgb(3, 105, 161), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) };
             var btnConcise = new Button { Text = "Concise", Width = 68, Height = 28, BackColor = Color.FromArgb(224, 242, 254), ForeColor = Color.FromArgb(3, 105, 161), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) };
             var btnProf = new Button { Text = "Professional", Width = 90, Height = 28, BackColor = Color.FromArgb(224, 242, 254), ForeColor = Color.FromArgb(3, 105, 161), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) };
             var btnAi = new Button { Text = "✨ Fluent", Width = 80, Height = 28, BackColor = Color.FromArgb(56, 189, 248), ForeColor = Color.FromArgb(2, 6, 23), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 8.5f, FontStyle.Bold) };
@@ -1405,6 +1578,9 @@ namespace WriteFlowWindows
                 form.Enabled = false;
                 try
                 {
+                    _undoText = text;
+                    _undoEl = targetEl;
+                    _undoHwnd = targetHwnd;
                     string stage1 = issues.Count > 0 ? LocalOfflineEngine.ApplyAll(text, issues) : text;
                     string token = _token;
                     string corrected = await Task.Run(() =>
@@ -1422,7 +1598,7 @@ namespace WriteFlowWindows
                         if (string.IsNullOrEmpty(result)) result = TryLocalOllamaRewrite(stage1, rewriteMode);
                         return string.IsNullOrEmpty(result) ? stage1 : result;
                     });
-                    LearnedRuleStore.SyncLearnAsync(ApiBase, token, text, corrected, rewriteMode);
+                    LearnedRuleStore.SyncLearnAsync(ActiveApiBase, token, text, corrected, rewriteMode);
                     WriteElementText(targetEl, targetHwnd, corrected);
                     _lastText = corrected;
                     _lastIssues = LocalOfflineEngine.Check(corrected);
@@ -1443,6 +1619,7 @@ namespace WriteFlowWindows
                     }
                 }
             };
+            btnExtraTone.Click += (s, e) => runTone(extraToneBox.SelectedItem.ToString(), btnExtraTone);
             btnConcise.Click += (s, e) => runTone("concise", btnConcise);
             btnProf.Click += (s, e) => runTone("professional", btnProf);
             btnAi.Click += (s, e) => runTone("fluent", btnAi);
@@ -1456,7 +1633,7 @@ namespace WriteFlowWindows
                 var btnFixAll = new Button
                 {
                     Text = "Fix All (" + issues.Count + ")",
-                    Width = 100,
+                    Width = 96,
                     Height = 28,
                     BackColor = Color.FromArgb(16, 185, 129),
                     ForeColor = Color.FromArgb(2, 6, 23),
@@ -1465,9 +1642,13 @@ namespace WriteFlowWindows
                 };
                 btnFixAll.Click += (s, e) =>
                 {
+                    _undoText = text;
+                    _undoEl = targetEl;
+                    _undoHwnd = targetHwnd;
                     string updated = LocalOfflineEngine.ApplyAll(text, issues);
                     foreach (var iss in issues) LearnedRuleStore.RememberPersonal(iss.Original, iss.Replacement);
-                    LearnedRuleStore.SyncLearnAsync(ApiBase, _token, text, updated, _mode);
+                    LearnedRuleStore.SyncLearnAsync(ActiveApiBase, _token, text, updated, _mode);
+                    LearnedRuleStore.PushPreferencesAsync(ActiveApiBase, _token);
                     WriteElementText(targetEl, targetHwnd, updated);
                     _lastText = updated;
                     _lastIssues = LocalOfflineEngine.Check(updated);
@@ -1475,6 +1656,27 @@ namespace WriteFlowWindows
                 };
                 bottom.Controls.Add(btnFixAll);
             }
+            if (!string.IsNullOrEmpty(_undoText))
+            {
+                var btnUndo = new Button
+                {
+                    Text = "Undo",
+                    Width = 62,
+                    Height = 28,
+                    BackColor = Color.FromArgb(241, 245, 249),
+                    ForeColor = Color.FromArgb(15, 23, 42),
+                    FlatStyle = FlatStyle.Flat,
+                    Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
+                };
+                btnUndo.Click += (s, e) =>
+                {
+                    form.Close();
+                    PerformUndo();
+                };
+                bottom.Controls.Add(btnUndo);
+            }
+            bottom.Controls.Add(btnExtraTone);
+            bottom.Controls.Add(extraToneBox);
 
             form.Controls.Add(listPanel);
             form.Controls.Add(header);
@@ -1500,9 +1702,17 @@ namespace WriteFlowWindows
             var issues = LocalOfflineEngine.Check(selectedText);
             if (issues.Count > 0)
             {
+                _undoText = selectedText;
+                _undoEl = null;
+                _undoHwnd = targetWindow;
                 string fixedText = LocalOfflineEngine.ApplyAll(selectedText, issues);
                 Clipboard.SetText(fixedText);
                 if (targetWindow != IntPtr.Zero) { SetForegroundWindow(targetWindow); Thread.Sleep(100); SendKeys.SendWait("^v"); }
+                if (!string.IsNullOrEmpty(previousClipboard))
+                {
+                    Thread.Sleep(120);
+                    try { Clipboard.SetText(previousClipboard); } catch { }
+                }
                 _trayIcon.ShowBalloonTip(1500, "WriteFlow Offline", "Fixed " + issues.Count + " issue(s) in <5ms!", ToolTipIcon.Info);
             }
             else if (!string.IsNullOrEmpty(previousClipboard))
@@ -1538,7 +1748,8 @@ namespace WriteFlowWindows
                     if (iss.Original != null && iss.Original.Equals(oldW, StringComparison.OrdinalIgnoreCase))
                     {
                         LearnedRuleStore.RememberPersonal(oldW, newW);
-                        LearnedRuleStore.SyncLearnAsync(ApiBase, _token, oldW, newW, _mode);
+                        LearnedRuleStore.SyncLearnAsync(ActiveApiBase, _token, oldW, newW, _mode);
+                        LearnedRuleStore.PushPreferencesAsync(ActiveApiBase, _token);
                         break;
                     }
                 }
@@ -1576,6 +1787,7 @@ namespace WriteFlowWindows
             btnAdd.Click += (s, e) =>
             {
                 LearnedRuleStore.RememberPersonal(txtWrong.Text, txtPref.Text);
+                LearnedRuleStore.PushPreferencesAsync(ActiveApiBase, _token);
                 txtWrong.Clear();
                 txtPref.Clear();
                 reload();
@@ -1587,7 +1799,11 @@ namespace WriteFlowWindows
                 if (list.SelectedItem == null) return;
                 string line = list.SelectedItem.ToString();
                 int idx = line.IndexOf(" -> ");
-                if (idx > 0) LearnedRuleStore.RemovePersonal(line.Substring(0, idx));
+                if (idx > 0)
+                {
+                    LearnedRuleStore.RemovePersonal(line.Substring(0, idx));
+                    LearnedRuleStore.PushPreferencesAsync(ActiveApiBase, _token);
+                }
                 reload();
             };
 
@@ -1709,7 +1925,7 @@ namespace WriteFlowWindows
 
         private Dictionary<string, object> CallCheckApi(string text, string mode)
         {
-            var req = (HttpWebRequest)WebRequest.Create(ApiBase + "/check");
+            var req = (HttpWebRequest)WebRequest.Create(ActiveApiBase + "/check");
             req.Method = "POST";
             req.Timeout = 35000;
             req.ReadWriteTimeout = 35000;
@@ -1746,13 +1962,13 @@ namespace WriteFlowWindows
             var lblPass = new Label { Text = "Password:", Left = 16, Top = 55, Width = 80 };
             var txtPass = new TextBox { Left = 100, Top = 53, Width = 225, UseSystemPasswordChar = true };
             var btnSignup = new Button { Text = "Create Account", Left = 100, Top = 100, Width = 120, Height = 28 };
-            btnSignup.Click += (s, e) => { try { Process.Start("https://writeflow.141.148.222.24.sslip.io/"); } catch { } };
+            btnSignup.Click += (s, e) => { try { Process.Start(ActiveWebBase + "/"); } catch { } };
             var btnLogin = new Button { Text = "Sign In", Left = 245, Top = 100, Width = 80, Height = 28 };
             btnLogin.Click += (s, e) =>
             {
                 try
                 {
-                    var req = (HttpWebRequest)WebRequest.Create(ApiBase + "/auth/login");
+                    var req = (HttpWebRequest)WebRequest.Create(ActiveApiBase + "/auth/login");
                     req.Method = "POST";
                     req.ContentType = "application/json";
                     string payload = _json.Serialize(new Dictionary<string, string> { { "email", txtEmail.Text.Trim() }, { "password", txtPass.Text } });
@@ -1764,6 +1980,7 @@ namespace WriteFlowWindows
                         var data = _json.Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
                         _token = data["access_token"].ToString();
                         File.WriteAllText(_tokenPath, _token);
+                        LearnedRuleStore.SyncPreferencesAsync(ActiveApiBase, _token);
                         form.Close();
                     }
                 }

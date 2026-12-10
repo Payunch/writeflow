@@ -1,13 +1,16 @@
-const API_BASE = (window.WRITEFLOW_API_BASE || "").replace(/\/+$/, "");
+function getApiBase() {
+  return (window.WRITEFLOW_API_BASE || "").replace(/\/+$/, "");
+}
 
 function apiUrl(path) {
-  if (!API_BASE) {
+  const base = getApiBase();
+  if (!base) {
     throw new Error("WriteFlow API is not configured yet.");
   }
-  if (window.location.protocol === "https:" && !API_BASE.startsWith("https://")) {
+  if (window.location.protocol === "https:" && !base.startsWith("https://")) {
     throw new Error("WriteFlow requires an HTTPS API endpoint.");
   }
-  return `${API_BASE}${path}`;
+  return `${base}${path}`;
 }
 
 let isRegister = false;
@@ -57,6 +60,7 @@ function updateView() {
     userBar.classList.remove("hidden");
     userBar.classList.add("flex");
     userEmailEl.textContent = email || "";
+    syncDictionaryFromServer();
   } else if (isGuestMode) {
     authSection.classList.add("hidden");
     editorSection.classList.remove("hidden");
@@ -121,18 +125,199 @@ document.getElementById("auth-form").onsubmit = async (e) => {
 };
 
 let currentIssues = [];
+let activeCategory = "ALL";
+let undoStack = [];
 let autoCheckTimer = null;
 let activeCheckSeq = 0;
 
 const inputEl = document.getElementById("input-text");
 const backdropEl = document.getElementById("highlight-backdrop");
 const modeSelect = document.getElementById("mode-select");
+const langSelect = document.getElementById("lang-select");
+const undoBtn = document.getElementById("undo-btn");
 const autoCheckToggle = document.getElementById("autocheck-toggle");
 const checkStatusEl = document.getElementById("check-status");
 const issuesListEl = document.getElementById("issues-list");
 const issuesCountEl = document.getElementById("issues-count");
 const issuesEmptyEl = document.getElementById("issues-empty");
 const fixAllBtn = document.getElementById("fix-all-btn");
+const catFiltersEl = document.getElementById("cat-filters");
+const backendSelect = document.getElementById("backend-select");
+
+if (langSelect) {
+  langSelect.value = localStorage.getItem("writeflow_lang") || "en-US";
+  langSelect.onchange = () => {
+    localStorage.setItem("writeflow_lang", langSelect.value);
+    if (inputEl.value.trim()) runCheck();
+  };
+}
+
+if (backendSelect && window.WRITEFLOW_IS_LOCAL_HOST) {
+  backendSelect.classList.remove("hidden");
+  backendSelect.value = getApiBase() === window.WRITEFLOW_CLOUD_API_BASE ? "cloud" : "local";
+  backendSelect.onchange = () => {
+    const next = backendSelect.value === "cloud"
+      ? window.WRITEFLOW_CLOUD_API_BASE
+      : window.WRITEFLOW_LOCAL_API_BASE;
+    localStorage.setItem("writeflow_api_base", next);
+    window.WRITEFLOW_API_BASE = next;
+    localStorage.removeItem("writeflow_token");
+    localStorage.removeItem("writeflow_email");
+    updateView();
+  };
+}
+
+function getLocalDict() {
+  try {
+    return JSON.parse(localStorage.getItem("writeflow_dict") || "[]");
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalDict(words) {
+  const unique = [...new Set(words.map((w) => String(w).trim().toLowerCase()).filter(Boolean))].sort();
+  localStorage.setItem("writeflow_dict", JSON.stringify(unique));
+  return unique;
+}
+
+async function syncDictionaryFromServer() {
+  const token = localStorage.getItem("writeflow_token");
+  if (!token) return getLocalDict();
+  try {
+    const res = await fetch(apiUrl("/dictionary"), {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return saveLocalDict([...(data.words || []), ...getLocalDict()]);
+    }
+  } catch {}
+  return getLocalDict();
+}
+
+async function addWordToDictionary(word) {
+  const clean = (word || "").trim().toLowerCase();
+  if (!clean) return;
+  saveLocalDict([...getLocalDict(), clean]);
+  const token = localStorage.getItem("writeflow_token");
+  if (token) {
+    fetch(apiUrl("/dictionary"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ word: clean }),
+    }).catch(() => {});
+  }
+}
+
+async function removeWordFromDictionary(word) {
+  const clean = (word || "").trim().toLowerCase();
+  saveLocalDict(getLocalDict().filter((w) => w !== clean));
+  const token = localStorage.getItem("writeflow_token");
+  if (token) {
+    fetch(apiUrl(`/dictionary/${encodeURIComponent(clean)}`), {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => {});
+  }
+}
+
+function pushUndoState() {
+  undoStack.push({
+    text: inputEl.value,
+    start: inputEl.selectionStart ?? inputEl.value.length,
+    end: inputEl.selectionEnd ?? inputEl.value.length,
+  });
+  if (undoStack.length > 30) undoStack.shift();
+  if (undoBtn) undoBtn.disabled = undoStack.length === 0;
+}
+
+if (undoBtn) {
+  undoBtn.onclick = () => {
+    const prev = undoStack.pop();
+    undoBtn.disabled = undoStack.length === 0;
+    if (!prev) return;
+    inputEl.value = prev.text;
+    inputEl.focus();
+    inputEl.setSelectionRange(prev.start, prev.end);
+    runCheck();
+  };
+}
+
+function runOfflineLocalCheck(text) {
+  const dict = new Set(getLocalDict());
+  const issues = [];
+  const addIssue = (offset, length, category, message, replacements) => {
+    const slice = text.slice(offset, offset + length);
+    if (dict.has(slice.toLowerCase())) return;
+    if (issues.some((i) => !(offset + length <= i.offset || offset >= i.offset + i.length))) return;
+    issues.push({ offset, length, category, message, replacements });
+  };
+  const rules = [
+    [/\b(still\s+not\s+worked)\b/gi, "Correctness", (m) => (m[0] === "S" ? "Still not working" : "still not working"), "Use continuous or present-perfect form."],
+    [/\b(wasn't|wasnt|was\s+not|weren't|werent|were\s+not)\s+(worked|work)\b/gi, "Correctness", (m) => (m[0] === "W" ? "Didn't work" : "didn't work"), "Use 'didn't work'."],
+    [/\b(he|she|it)\s+don't\b/gi, "Correctness", (m) => `${m.split(/\s+/)[0]} doesn't`, "Subject-verb agreement: use 'doesn't'."],
+    [/\b(I|you|we|they)\s+doesn't\b/gi, "Correctness", (m) => `${m.split(/\s+/)[0]} don't`, "Subject-verb agreement: use 'don't'."],
+    [/\b(could|should|would)\s+of\b/gi, "Correctness", (m) => `${m.split(/\s+/)[0]} have`, "Use 'have' instead of 'of'."],
+    [/\bmore\s+(better|faster|easier|harder|cheaper|simpler|stronger)\b/gi, "Correctness", (m) => m.split(/\s+/)[1], "Avoid double comparative."],
+    [/\b(revert|return|reply)\s+back\b/gi, "Clarity", (m) => m.split(/\s+/)[0], "Redundant 'back'."],
+    [/\bin order to\b/gi, "Clarity", (m) => (m[0] === "I" ? "To" : "to"), "Wordy phrase. 'To' is more concise."],
+    [/\bdue to the fact that\b/gi, "Clarity", (m) => (m[0] === "D" ? "Because" : "because"), "Wordy phrase. Use 'because'."],
+    [/\bjust wanted to\b/gi, "Delivery", () => "wanted to", "Confidence: remove 'just' to sound direct."],
+    [/\bbasically\b/gi, "Delivery", () => "", "Filler word: consider removing."],
+    [/(?<=^|\s)i(?=\s|['’]|$|[.,!?])/g, "Correctness", () => "I", "Capitalize pronoun 'I'."],
+    [/\b([a-zA-Z]{2,})\s+\1\b/gi, "Correctness", (m) => m.split(/\s+/)[0], "Repeated word."],
+    [/(?<=\S) {2,}(?=\S)/g, "Correctness", () => " ", "Extra space."],
+    [/(?<=\S)\s+([,;:.!?])/g, "Correctness", (m) => m.trim(), "Remove space before punctuation."],
+  ];
+  const typos = {
+    teh: "the", recieve: "receive", seperate: "separate", definately: "definitely",
+    occured: "occurred", untill: "until", acheive: "achieve", beleive: "believe",
+    wierd: "weird", thier: "their", freind: "friend", writting: "writing",
+    grammer: "grammar", becuase: "because", dont: "don't", wasnt: "wasn't", didnt: "didn't",
+  };
+  for (const [rx, cat, repFn, msg] of rules) {
+    let m;
+    while ((m = rx.exec(text)) !== null) {
+      addIssue(m.index, m[0].length, cat, msg, [repFn(m[0])]);
+    }
+  }
+  const wordRx = /\b[a-zA-Z]{2,}\b/g;
+  let wm;
+  while ((wm = wordRx.exec(text)) !== null) {
+    const rep = typos[wm[0].toLowerCase()];
+    if (rep) {
+      const cased = wm[0][0] === wm[0][0].toUpperCase() ? rep[0].toUpperCase() + rep.slice(1) : rep;
+      addIssue(wm.index, wm[0].length, "Spelling", `Possible spelling mistake: '${wm[0]}'`, [cased]);
+    }
+  }
+  issues.sort((a, b) => a.offset - b.offset);
+  let corrected = text;
+  let lastStart = Infinity;
+  for (const iss of [...issues].sort((a, b) => b.offset - a.offset)) {
+    const end = iss.offset + iss.length;
+    if (end <= lastStart && iss.replacements.length) {
+      corrected = corrected.slice(0, iss.offset) + iss.replacements[0] + corrected.slice(end);
+      lastStart = iss.offset;
+    }
+  }
+  const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+  return {
+    original: text,
+    corrected,
+    issues,
+    stats: {
+      word_count: words,
+      score: Math.max(40, 100 - issues.length * 6),
+      readability_label: "Local Offline",
+      reading_time_sec: Math.max(1, Math.round((words / 200) * 60)),
+    },
+    log_id: null,
+  };
+}
 
 function escapeHtml(str) {
   return str
@@ -141,13 +326,51 @@ function escapeHtml(str) {
     .replace(/>/g, "&gt;");
 }
 
+function filterIssuesByCategory(issues) {
+  if (activeCategory === "ALL") return issues;
+  if (activeCategory === "Correctness") {
+    return issues.filter((i) => {
+      const c = (i.category || "Correctness").toLowerCase();
+      return c === "correctness" || c === "spelling";
+    });
+  }
+  return issues.filter((i) => (i.category || "Correctness").toLowerCase() === activeCategory.toLowerCase());
+}
+
+function updateCategoryFilterLabels(issues) {
+  if (!catFiltersEl) return;
+  const counts = {
+    ALL: issues.length,
+    Correctness: issues.filter((i) => ["correctness", "spelling"].includes((i.category || "Correctness").toLowerCase())).length,
+    Clarity: issues.filter((i) => (i.category || "").toLowerCase() === "clarity").length,
+    Delivery: issues.filter((i) => (i.category || "").toLowerCase() === "delivery").length,
+    Style: issues.filter((i) => (i.category || "").toLowerCase() === "style").length,
+  };
+  catFiltersEl.querySelectorAll(".wf-filter-pill").forEach((btn) => {
+    const cat = btn.dataset.cat;
+    btn.classList.toggle("is-active", cat === activeCategory);
+    const label = cat === "ALL" ? "All" : cat;
+    btn.textContent = counts[cat] ? `${label} (${counts[cat]})` : label;
+  });
+}
+
+if (catFiltersEl) {
+  catFiltersEl.addEventListener("click", (e) => {
+    const btn = e.target.closest(".wf-filter-pill");
+    if (!btn) return;
+    activeCategory = btn.dataset.cat || "ALL";
+    renderHighlights(inputEl.value, currentIssues);
+    renderIssues(currentIssues);
+  });
+}
+
 function renderHighlights(text, issues) {
   if (!backdropEl) return;
   if (!text) {
     backdropEl.innerHTML = "";
     return;
   }
-  const sorted = [...issues]
+  const sorted = [...filterIssuesByCategory(issues)]
     .filter((i) => Number.isInteger(i.offset) && Number.isInteger(i.length) && i.length > 0)
     .sort((a, b) => a.offset - b.offset);
 
@@ -166,6 +389,7 @@ function renderHighlights(text, issues) {
   if (text.endsWith("\n")) html += " ";
   backdropEl.innerHTML = html;
   backdropEl.scrollTop = inputEl.scrollTop;
+  backdropEl.scrollLeft = inputEl.scrollLeft;
 }
 
 function renderStats(stats, text) {
@@ -182,22 +406,25 @@ function applySingleIssue(issue, replacement) {
   const start = issue.offset;
   const end = start + issue.length;
   if (start < 0 || end > text.length) return;
+  pushUndoState();
   inputEl.value = text.slice(0, start) + replacement + text.slice(end);
   sendFeedback(true);
   runCheck();
 }
 
 function renderIssues(issues) {
+  updateCategoryFilterLabels(issues);
+  const visibleIssues = filterIssuesByCategory(issues);
   issuesListEl.innerHTML = "";
-  issuesCountEl.textContent = String(issues.length);
+  issuesCountEl.textContent = String(visibleIssues.length);
 
-  const fixable = issues.filter((i) => i.replacements && i.replacements.length > 0);
+  const fixable = visibleIssues.filter((i) => i.replacements && i.replacements.length > 0);
   fixAllBtn.classList.toggle("hidden", fixable.length === 0);
   fixAllBtn.textContent = `Fix All (${fixable.length})`;
 
-  if (!issues.length) {
+  if (!visibleIssues.length) {
     issuesEmptyEl.textContent = inputEl.value.trim()
-      ? "Great writing! No spelling, grammar, or clarity issues found."
+      ? (issues.length ? `No ${activeCategory} suggestions.` : "Great writing! No spelling, grammar, or clarity issues found.")
       : "No issues detected yet. Type at least a few words to begin.";
     issuesEmptyEl.classList.remove("hidden");
     return;
@@ -205,7 +432,7 @@ function renderIssues(issues) {
   issuesEmptyEl.classList.add("hidden");
 
   const text = inputEl.value;
-  issues.forEach((iss, idx) => {
+  visibleIssues.forEach((iss) => {
     const li = document.createElement("li");
     li.className = "p-3 rounded-lg bg-slate-950 border border-slate-800 space-y-2";
 
@@ -218,19 +445,36 @@ function renderIssues(issues) {
     badge.textContent = cat;
     top.appendChild(badge);
 
+    const rightBtns = document.createElement("div");
+    rightBtns.className = "flex items-center gap-1.5";
+    const snippet = text.slice(iss.offset, iss.offset + iss.length);
+    if (cat === "Spelling" && snippet && /^[A-Za-z'-]{2,}$/.test(snippet)) {
+      const addDictBtn = document.createElement("button");
+      addDictBtn.type = "button";
+      addDictBtn.className = "wf-card-action";
+      addDictBtn.textContent = "+ Dictionary";
+      addDictBtn.onclick = async () => {
+        await addWordToDictionary(snippet);
+        currentIssues = currentIssues.filter((item) => item !== iss);
+        renderHighlights(inputEl.value, currentIssues);
+        renderIssues(currentIssues);
+      };
+      rightBtns.appendChild(addDictBtn);
+    }
+
     const dismissBtn = document.createElement("button");
     dismissBtn.className = "wf-dismiss-btn";
     dismissBtn.title = "Dismiss suggestion";
     dismissBtn.textContent = "×";
     dismissBtn.onclick = () => {
-      currentIssues = currentIssues.filter((_, i) => i !== idx);
+      currentIssues = currentIssues.filter((item) => item !== iss);
       renderHighlights(inputEl.value, currentIssues);
       renderIssues(currentIssues);
     };
-    top.appendChild(dismissBtn);
+    rightBtns.appendChild(dismissBtn);
+    top.appendChild(rightBtns);
     li.appendChild(top);
 
-    const snippet = text.slice(iss.offset, iss.offset + iss.length);
     if (snippet) {
       const ctx = document.createElement("div");
       ctx.className = "text-xs text-slate-400";
@@ -280,7 +524,17 @@ async function runCheck() {
     return;
   }
   if (!navigator.onLine) {
-    checkStatusEl.textContent = "Offline";
+    const localData = runOfflineLocalCheck(rawText);
+    currentLogId = null;
+    currentIssues = localData.issues;
+    renderHighlights(inputEl.value, currentIssues);
+    renderIssues(currentIssues);
+    renderStats(localData.stats, inputEl.value);
+    document.getElementById("output-text").textContent = localData.corrected || "";
+    document.getElementById("feedback-actions").classList.remove("hidden");
+    checkStatusEl.textContent = currentIssues.length
+      ? `${currentIssues.length} local fix${currentIssues.length === 1 ? "" : "es"}`
+      : "✓ Offline OK";
     btn.disabled = false;
     brandMark.classList.remove("is-generating");
     brandMark.setAttribute("aria-busy", "false");
@@ -296,11 +550,12 @@ async function runCheck() {
   try {
     const token = localStorage.getItem("writeflow_token");
     const endpoint = token ? "/check" : "/try";
+    const lang = langSelect ? langSelect.value : "en-US";
     const headers = { "Content-Type": "application/json" };
     if (token) headers.Authorization = `Bearer ${token}`;
     const payload = token
-      ? { text: rawText, mode: modeSelect.value }
-      : { text: rawText.slice(0, 1000), lang: "en-US", data_improvement_consent: true };
+      ? { text: rawText, mode: modeSelect.value, lang }
+      : { text: rawText.slice(0, 1000), lang, data_improvement_consent: true };
     const res = await fetch(apiUrl(endpoint), {
       method: "POST",
       headers,
@@ -316,8 +571,12 @@ async function runCheck() {
     if (seq !== activeCheckSeq) return;
     if (!res.ok) throw new Error(data.detail || "Could not check text");
 
+    const localDict = new Set(getLocalDict());
     currentLogId = data.log_id;
-    currentIssues = data.issues || [];
+    currentIssues = (data.issues || []).filter((iss) => {
+      const slice = inputEl.value.slice(iss.offset, iss.offset + iss.length).toLowerCase();
+      return !(iss.category === "Spelling" && localDict.has(slice));
+    });
     renderHighlights(inputEl.value, currentIssues);
     renderIssues(currentIssues);
     renderStats(data.stats, inputEl.value);
@@ -329,9 +588,17 @@ async function runCheck() {
       : "✓ Looking good";
   } catch (err) {
     if (seq !== activeCheckSeq) return;
-    editorError.textContent = err.message || "Could not check text";
+    const localData = runOfflineLocalCheck(rawText);
+    currentLogId = null;
+    currentIssues = localData.issues;
+    renderHighlights(inputEl.value, currentIssues);
+    renderIssues(currentIssues);
+    renderStats(localData.stats, inputEl.value);
+    document.getElementById("output-text").textContent = localData.corrected || "";
+    document.getElementById("feedback-actions").classList.remove("hidden");
+    editorError.textContent = `${err.message || "Backend unreachable"} — showing local offline checks.`;
     editorError.classList.remove("hidden");
-    checkStatusEl.textContent = "Error";
+    checkStatusEl.textContent = "Local Fallback";
   } finally {
     if (seq === activeCheckSeq) {
       btn.disabled = false;
@@ -347,8 +614,17 @@ modeSelect.onchange = () => {
 };
 
 inputEl.addEventListener("scroll", () => {
-  if (backdropEl) backdropEl.scrollTop = inputEl.scrollTop;
+  if (backdropEl) {
+    backdropEl.scrollTop = inputEl.scrollTop;
+    backdropEl.scrollLeft = inputEl.scrollLeft;
+  }
 });
+
+if (typeof ResizeObserver !== "undefined" && backdropEl) {
+  new ResizeObserver(() => {
+    backdropEl.style.height = `${inputEl.clientHeight}px`;
+  }).observe(inputEl);
+}
 
 inputEl.addEventListener("input", () => {
   renderHighlights(inputEl.value, []);
@@ -364,6 +640,7 @@ inputEl.addEventListener("input", () => {
 });
 
 document.getElementById("clear-btn").onclick = () => {
+  if (inputEl.value) pushUndoState();
   inputEl.value = "";
   runCheck();
   inputEl.focus();
@@ -372,9 +649,11 @@ document.getElementById("clear-btn").onclick = () => {
 fixAllBtn.onclick = () => {
   let updated = inputEl.value;
   let lastStart = Infinity;
-  const sorted = [...currentIssues]
+  const sorted = [...filterIssuesByCategory(currentIssues)]
     .filter((i) => i.replacements && i.replacements.length > 0)
     .sort((a, b) => b.offset - a.offset);
+  if (!sorted.length) return;
+  pushUndoState();
   for (const iss of sorted) {
     const start = iss.offset;
     const end = start + iss.length;
@@ -391,6 +670,7 @@ fixAllBtn.onclick = () => {
 document.getElementById("apply-rewrite-btn").onclick = async () => {
   const corrected = document.getElementById("output-text").textContent;
   if (!corrected) return;
+  pushUndoState();
   inputEl.value = corrected;
   await sendFeedback(true);
   runCheck();
@@ -541,6 +821,57 @@ document.getElementById("delete-account-btn").onclick = async () => {
   }
 };
 
+// Personal Dictionary Modal
+const dictModal = document.getElementById("dict-modal");
+const dictListEl = document.getElementById("dict-list");
+
+function renderDictionaryList(words) {
+  if (!dictListEl) return;
+  dictListEl.innerHTML = "";
+  if (!words.length) {
+    dictListEl.innerHTML = `<li class="text-slate-400">No custom words added yet.</li>`;
+    return;
+  }
+  words.forEach((word) => {
+    const li = document.createElement("li");
+    li.className = "flex items-center justify-between px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800";
+    const span = document.createElement("span");
+    span.textContent = word;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "text-rose-300 hover:text-rose-200";
+    del.textContent = "Remove";
+    del.onclick = async () => {
+      await removeWordFromDictionary(word);
+      renderDictionaryList(getLocalDict());
+      if (inputEl.value.trim()) runCheck();
+    };
+    li.append(span, del);
+    dictListEl.appendChild(li);
+  });
+}
+
+const dictBtn = document.getElementById("dict-btn");
+if (dictBtn && dictModal) {
+  dictBtn.onclick = async () => {
+    dictModal.classList.remove("hidden");
+    renderDictionaryList(getLocalDict());
+    const synced = await syncDictionaryFromServer();
+    renderDictionaryList(synced);
+  };
+  document.getElementById("close-dict").onclick = () => dictModal.classList.add("hidden");
+  document.getElementById("dict-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const wordInput = document.getElementById("dict-word-input");
+    const w = wordInput.value.trim();
+    if (!w) return;
+    await addWordToDictionary(w);
+    wordInput.value = "";
+    renderDictionaryList(getLocalDict());
+    if (inputEl.value.trim()) runCheck();
+  };
+}
+
 updateView();
 
 // Offline / Online status handling
@@ -550,8 +881,8 @@ function syncOnlineStatus() {
   const online = navigator.onLine;
   if (offlineBanner) offlineBanner.classList.toggle("hidden", online);
   if (checkBtn) {
-    checkBtn.disabled = !online;
-    checkBtn.title = online ? "" : "You are offline. Writing checks require an internet connection.";
+    checkBtn.disabled = false;
+    checkBtn.title = online ? "" : "Running local offline checks.";
   }
 }
 window.addEventListener("online", syncOnlineStatus);

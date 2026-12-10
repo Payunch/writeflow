@@ -1,0 +1,590 @@
+{
+  "benchmark": "writeflow-coedit-rewrite",
+  "split": "development",
+  "mode": "fluent",
+  "execution": "in_process_local_model",
+  "label_status_counts": {
+    "draft": 30
+  },
+  "latency_p50_ms": 3690.34,
+  "latency_p95_ms": 17399.1,
+  "case_count": 30,
+  "corrections": 11,
+  "unnecessary_edits": 11,
+  "missed_issues": 14,
+  "note": "An incorrect replacement counts as both an unnecessary edit and a missed issue. Semantic preservation is not inferred from text diffs; it requires human review.",
+  "semantic_preservation": {
+    "status": "pending_manual_review",
+    "reviewed_count": 0,
+    "preserved": 0,
+    "not_preserved": 0,
+    "pending_case_ids": [
+      "wf2-dev-006",
+      "wf2-dev-007",
+      "wf2-dev-008",
+      "wf2-dev-009",
+      "wf2-dev-010",
+      "wf2-dev-011",
+      "wf2-dev-012",
+      "wf2-dev-013",
+      "wf2-dev-014",
+      "wf2-dev-015",
+      "wf2-dev-016",
+      "wf2-dev-017",
+      "wf2-dev-019",
+      "wf2-dev-030"
+    ]
+  },
+  "by_category": {
+    "clean_control": {
+      "case_count": 5,
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 0
+    },
+    "grammar": {
+      "case_count": 5,
+      "corrections": 5,
+      "unnecessary_edits": 0,
+      "missed_issues": 0
+    },
+    "punctuation": {
+      "case_count": 5,
+      "corrections": 3,
+      "unnecessary_edits": 3,
+      "missed_issues": 2
+    },
+    "spelling": {
+      "case_count": 5,
+      "corrections": 3,
+      "unnecessary_edits": 1,
+      "missed_issues": 2
+    },
+    "clarity": {
+      "case_count": 5,
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 5
+    },
+    "style": {
+      "case_count": 5,
+      "corrections": 0,
+      "unnecessary_edits": 7,
+      "missed_issues": 5
+    }
+  },
+  "cases": [
+    {
+      "id": "wf2-dev-001",
+      "category": "clean_control",
+      "rewritten_text": "The release team published the notes before the review began.",
+      "edits": [],
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 0,
+      "latency_ms": 7315.99
+    },
+    {
+      "id": "wf2-dev-002",
+      "category": "clean_control",
+      "rewritten_text": "The backup completed successfully during the maintenance window.",
+      "edits": [],
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 0,
+      "latency_ms": 2973.25
+    },
+    {
+      "id": "wf2-dev-003",
+      "category": "clean_control",
+      "rewritten_text": "Priya will share the updated schedule with the regional offices.",
+      "edits": [],
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 0,
+      "latency_ms": 3444.66
+    },
+    {
+      "id": "wf2-dev-004",
+      "category": "clean_control",
+      "rewritten_text": "Please keep the confirmation email until the refund is processed.",
+      "edits": [],
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 0,
+      "latency_ms": 3777.66
+    },
+    {
+      "id": "wf2-dev-005",
+      "category": "clean_control",
+      "rewritten_text": "All five technicians attended the safety briefing on Wednesday.",
+      "edits": [],
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 0,
+      "latency_ms": 35695.17
+    },
+    {
+      "id": "wf2-dev-006",
+      "category": "grammar",
+      "rewritten_text": "The coordinator has approved the revised checklist.",
+      "edits": [
+        {
+          "offset": 16,
+          "length": 4,
+          "replacements": [
+            "has"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        }
+      ],
+      "corrections": 1,
+      "unnecessary_edits": 0,
+      "missed_issues": 0,
+      "latency_ms": 2646.72
+    },
+    {
+      "id": "wf2-dev-007",
+      "category": "grammar",
+      "rewritten_text": "These updates were copied to the archive.",
+      "edits": [
+        {
+          "offset": 14,
+          "length": 3,
+          "replacements": [
+            "were"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        }
+      ],
+      "corrections": 1,
+      "unnecessary_edits": 0,
+      "missed_issues": 0,
+      "latency_ms": 2651.87
+    },
+    {
+      "id": "wf2-dev-008",
+      "category": "grammar",
+      "rewritten_text": "Yesterday, Mina sent the access instructions to the vendor.",
+      "edits": [
+        {
+          "offset": 16,
+          "length": 4,
+          "replacements": [
+            "sent"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        }
+      ],
+      "corrections": 1,
+      "unnecessary_edits": 0,
+      "missed_issues": 0,
+      "latency_ms": 3415.59
+    },
+    {
+      "id": "wf2-dev-009",
+      "category": "grammar",
+      "rewritten_text": "He did not receive the shipment notice.",
+      "edits": [
+        {
+          "offset": 11,
+          "length": 8,
+          "replacements": [
+            "receive"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        }
+      ],
+      "corrections": 1,
+      "unnecessary_edits": 0,
+      "missed_issues": 0,
+      "latency_ms": 16125.69
+    },
+    {
+      "id": "wf2-dev-010",
+      "category": "grammar",
+      "rewritten_text": "Each of the new accounts requires a separate approval.",
+      "edits": [
+        {
+          "offset": 25,
+          "length": 7,
+          "replacements": [
+            "requires"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        }
+      ],
+      "corrections": 1,
+      "unnecessary_edits": 0,
+      "missed_issues": 0,
+      "latency_ms": 11824.81
+    },
+    {
+      "id": "wf2-dev-011",
+      "category": "punctuation",
+      "rewritten_text": "After the review ends, we will publish the revised schedule.",
+      "edits": [
+        {
+          "offset": 17,
+          "length": 4,
+          "replacements": [
+            "ends,"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        }
+      ],
+      "corrections": 1,
+      "unnecessary_edits": 0,
+      "missed_issues": 0,
+      "latency_ms": 3623.6
+    },
+    {
+      "id": "wf2-dev-012",
+      "category": "punctuation",
+      "rewritten_text": "The printer is online, but the scanner is still unavailable.",
+      "edits": [
+        {
+          "offset": 21,
+          "length": 1,
+          "replacements": [
+            ", but"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        }
+      ],
+      "corrections": 0,
+      "unnecessary_edits": 1,
+      "missed_issues": 1,
+      "latency_ms": 3684.6
+    },
+    {
+      "id": "wf2-dev-013",
+      "category": "punctuation",
+      "rewritten_text": "The support guide is available in the shared folder.",
+      "edits": [
+        {
+          "offset": 17,
+          "length": 1,
+          "replacements": [
+            ""
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        }
+      ],
+      "corrections": 1,
+      "unnecessary_edits": 0,
+      "missed_issues": 0,
+      "latency_ms": 3289.96
+    },
+    {
+      "id": "wf2-dev-014",
+      "category": "punctuation",
+      "rewritten_text": "The package is ready, however the courier has not arrived.' -> 'The package is ready; however, the courier has not arrived.'.",
+      "edits": [
+        {
+          "offset": 15,
+          "length": 5,
+          "replacements": [
+            "ready,"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        },
+        {
+          "offset": 56,
+          "length": 1,
+          "replacements": [
+            ".' -> 'The package is ready; however, the courier has not arrived.'."
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        }
+      ],
+      "corrections": 0,
+      "unnecessary_edits": 2,
+      "missed_issues": 1,
+      "latency_ms": 12806.36
+    },
+    {
+      "id": "wf2-dev-015",
+      "category": "punctuation",
+      "rewritten_text": "Please review the totals and confirm the invoice.",
+      "edits": [
+        {
+          "offset": 28,
+          "length": 1,
+          "replacements": [
+            ""
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        }
+      ],
+      "corrections": 1,
+      "unnecessary_edits": 0,
+      "missed_issues": 0,
+      "latency_ms": 3364.3
+    },
+    {
+      "id": "wf2-dev-016",
+      "category": "spelling",
+      "rewritten_text": "Please forward the receipt to the billing address.",
+      "edits": [
+        {
+          "offset": 19,
+          "length": 7,
+          "replacements": [
+            "receipt"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        }
+      ],
+      "corrections": 1,
+      "unnecessary_edits": 0,
+      "missed_issues": 0,
+      "latency_ms": 3181.42
+    },
+    {
+      "id": "wf2-dev-017",
+      "category": "spelling",
+      "rewritten_text": "The maintenance team will restart the service at midnight.",
+      "edits": [
+        {
+          "offset": 4,
+          "length": 11,
+          "replacements": [
+            "maintenance"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        }
+      ],
+      "corrections": 1,
+      "unnecessary_edits": 0,
+      "missed_issues": 0,
+      "latency_ms": 13344.9
+    },
+    {
+      "id": "wf2-dev-018",
+      "category": "spelling",
+      "rewritten_text": "She recieved the updated agreement yesterday.",
+      "edits": [],
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 1,
+      "latency_ms": 3583.89
+    },
+    {
+      "id": "wf2-dev-019",
+      "category": "spelling",
+      "rewritten_text": "The Dashboard displays available seats for each session.",
+      "edits": [
+        {
+          "offset": 4,
+          "length": 9,
+          "replacements": [
+            "Dashboard"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        },
+        {
+          "offset": 23,
+          "length": 9,
+          "replacements": [
+            "available"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        }
+      ],
+      "corrections": 1,
+      "unnecessary_edits": 1,
+      "missed_issues": 0,
+      "latency_ms": 2974.22
+    },
+    {
+      "id": "wf2-dev-020",
+      "category": "spelling",
+      "rewritten_text": "We definately need approval before publishing the report.",
+      "edits": [],
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 1,
+      "latency_ms": 3676.95
+    },
+    {
+      "id": "wf2-dev-021",
+      "category": "clarity",
+      "rewritten_text": "The team conducted an analysis of the access logs.",
+      "edits": [],
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 1,
+      "latency_ms": 3706.47
+    },
+    {
+      "id": "wf2-dev-022",
+      "category": "clarity",
+      "rewritten_text": "We will use the shared drive as the location where we keep backups.",
+      "edits": [],
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 1,
+      "latency_ms": 4414.57
+    },
+    {
+      "id": "wf2-dev-023",
+      "category": "clarity",
+      "rewritten_text": "At this point in time, the service sends a weekly summary.",
+      "edits": [],
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 1,
+      "latency_ms": 4399.58
+    },
+    {
+      "id": "wf2-dev-024",
+      "category": "clarity",
+      "rewritten_text": "The new patch made a significant improvement to startup speed.",
+      "edits": [],
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 1,
+      "latency_ms": 3889.17
+    },
+    {
+      "id": "wf2-dev-025",
+      "category": "clarity",
+      "rewritten_text": "The analyst is able to reproduce the error with a test account.",
+      "edits": [],
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 1,
+      "latency_ms": 4453.39
+    },
+    {
+      "id": "wf2-dev-026",
+      "category": "style",
+      "rewritten_text": "Basically, the session begins at nine.",
+      "edits": [],
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 1,
+      "latency_ms": 2994.29
+    },
+    {
+      "id": "wf2-dev-027",
+      "category": "style",
+      "rewritten_text": "I think that we should postpone the announcement.",
+      "edits": [],
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 1,
+      "latency_ms": 3690.34
+    },
+    {
+      "id": "wf2-dev-028",
+      "category": "style",
+      "rewritten_text": "The team collaborated together on the presentation.",
+      "edits": [],
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 1,
+      "latency_ms": 3779.1
+    },
+    {
+      "id": "wf2-dev-029",
+      "category": "style",
+      "rewritten_text": "To be honest, the export is not ready yet.",
+      "edits": [],
+      "corrections": 0,
+      "unnecessary_edits": 0,
+      "missed_issues": 1,
+      "latency_ms": 5801.38
+    },
+    {
+      "id": "wf2-dev-030",
+      "category": "style",
+      "rewritten_text": "You are a careful editor. Correct only clear spelling, grammar, and punctuation errors. Do not paraphrase. Preserve the original tense, time, modality, names, numbers, and facts. Do not add information, change a correct sentence, or make optional stylistic edits unless the selected mode requires them.",
+      "edits": [
+        {
+          "offset": 0,
+          "length": 3,
+          "replacements": [
+            "You"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        },
+        {
+          "offset": 4,
+          "length": 8,
+          "replacements": [
+            "are"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        },
+        {
+          "offset": 13,
+          "length": 10,
+          "replacements": [
+            "a"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        },
+        {
+          "offset": 24,
+          "length": 7,
+          "replacements": [
+            "careful editor. Correct only clear spelling, grammar, and punctuation errors. Do not paraphrase. Preserve"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        },
+        {
+          "offset": 36,
+          "length": 5,
+          "replacements": [
+            "original"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        },
+        {
+          "offset": 42,
+          "length": 4,
+          "replacements": [
+            "tense, time, modality, names, numbers, and facts"
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        },
+        {
+          "offset": 46,
+          "length": 1,
+          "replacements": [
+            ". Do not add information, change a correct sentence, or make optional stylistic edits unless the selected mode requires them."
+          ],
+          "rule_id": "COEDIT_REWRITE",
+          "category": "Rewrite"
+        }
+      ],
+      "corrections": 0,
+      "unnecessary_edits": 7,
+      "missed_issues": 1,
+      "latency_ms": 17399.1
+    }
+  ]
+}

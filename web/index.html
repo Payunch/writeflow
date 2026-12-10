@@ -19,7 +19,12 @@
       <span class="text-xs bg-emerald-500/15 text-emerald-400 px-2 py-0.5 rounded-full">100% Free</span>
     </div>
     <div class="flex flex-wrap items-center justify-end gap-2">
+      <select id="backend-select" class="hidden bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-xs text-slate-300 outline-none focus:border-emerald-500" title="Choose API backend">
+        <option value="local">Local Server (127.0.0.1)</option>
+        <option value="cloud">Cloud API (Oracle)</option>
+      </select>
       <a href="/icon-studio.html" class="icon-studio-link">Icon Studio</a>
+      <button id="dict-btn" class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs">Dictionary</button>
       <button id="install-btn" class="hidden px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 text-xs font-medium">Install App</button>
       <div id="user-bar" class="hidden items-center gap-2 sm:gap-3 text-sm">
         <span id="user-email" class="text-slate-400 hidden sm:inline"></span>
@@ -30,7 +35,7 @@
   </header>
 
   <div id="offline-banner" class="hidden bg-amber-500/15 border-b border-amber-500/30 text-amber-200 text-xs text-center px-4 py-2">
-    You are offline. Writing checks require an internet connection.
+    Offline mode — using built-in local grammar &amp; spelling checks. Reconnect for Cloud AI rewrites.
   </div>
 
   <main class="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6">
@@ -113,9 +118,19 @@
           <div class="flex items-center gap-2">
             <label class="text-xs text-slate-400">Style:</label>
             <select id="mode-select" class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-sm outline-none focus:border-emerald-500">
-              <option value="fluent">Fluent & Natural</option>
+              <option value="fluent">Fluent &amp; Natural</option>
               <option value="professional">Professional</option>
-              <option value="concise">Direct & Concise</option>
+              <option value="concise">Direct &amp; Concise</option>
+              <option value="executive">Executive</option>
+              <option value="casual">Casual (Chat)</option>
+              <option value="academic">Academic</option>
+            </select>
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="text-xs text-slate-400">Dialect:</label>
+            <select id="lang-select" class="bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-sm outline-none focus:border-emerald-500">
+              <option value="en-US">English (US)</option>
+              <option value="en-GB">English (UK)</option>
             </select>
           </div>
           <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
@@ -124,9 +139,14 @@
           </label>
           <span id="check-status" class="text-xs px-2.5 py-1 rounded-full bg-slate-900 border border-slate-800 text-slate-400" aria-live="polite">Ready</span>
         </div>
-        <button id="check-btn" class="px-5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition">
-          Check Now
-        </button>
+        <div class="flex items-center gap-2">
+          <button id="undo-btn" disabled class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition">
+            Undo
+          </button>
+          <button id="check-btn" class="px-5 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition">
+            Check Now
+          </button>
+        </div>
       </div>
       <p id="editor-error" class="hidden text-sm text-rose-400"></p>
 
@@ -159,6 +179,13 @@
                 Fix All
               </button>
             </div>
+            <div id="cat-filters" class="flex flex-wrap gap-1.5 mb-3">
+              <button type="button" data-cat="ALL" class="wf-filter-pill is-active">All</button>
+              <button type="button" data-cat="Correctness" class="wf-filter-pill">Correctness</button>
+              <button type="button" data-cat="Clarity" class="wf-filter-pill">Clarity</button>
+              <button type="button" data-cat="Delivery" class="wf-filter-pill">Delivery</button>
+              <button type="button" data-cat="Style" class="wf-filter-pill">Style</button>
+            </div>
             <p id="issues-empty" class="text-xs text-slate-400">No issues detected yet. Type at least a few words to begin.</p>
             <ul id="issues-list" class="space-y-2 text-sm"></ul>
           </div>
@@ -177,6 +204,22 @@
         </div>
       </div>
     </section>
+
+    <!-- Personal Dictionary Modal -->
+    <div id="dict-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="font-semibold text-base">Personal Dictionary</h2>
+          <button id="close-dict" class="text-slate-400 hover:text-white text-sm">Close</button>
+        </div>
+        <p class="text-xs text-slate-400">Words added here are ignored by spellcheck and synced to your account when signed in.</p>
+        <form id="dict-form" class="flex gap-2">
+          <input id="dict-word-input" type="text" required minlength="2" maxlength="64" class="flex-1 px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-800 focus:border-emerald-500 outline-none text-sm" placeholder="Add word (e.g. WriteFlow)" />
+          <button type="submit" class="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold">Add</button>
+        </form>
+        <ul id="dict-list" class="space-y-1.5 text-xs max-h-48 overflow-y-auto"></ul>
+      </div>
+    </div>
 
     <!-- Account & Privacy Modal -->
     <div id="privacy-modal" class="hidden fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">

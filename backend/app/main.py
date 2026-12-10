@@ -2,7 +2,10 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 import difflib
 import hashlib
+import json
 import logging
+from pathlib import Path
+import re
 import secrets
 import time
 from typing import Optional
@@ -10,6 +13,7 @@ from typing import Optional
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
@@ -96,9 +100,9 @@ class ConsentUpdateRequest(BaseModel):
 
 
 class LearnRequest(BaseModel):
-    original: str = Field(min_length=1, max_length=500)
-    corrected: str = Field(min_length=1, max_length=500)
-    mode: str = Field(default="fluent", pattern="^(fluent|professional|concise)$")
+    original: str = Field(min_length=1, max_length=settings.MAX_TEXT_LENGTH)
+    corrected: str = Field(min_length=1, max_length=settings.MAX_TEXT_LENGTH)
+    mode: str = Field(default="fluent", pattern="^(fluent|professional|concise|executive|casual|academic)$")
 
 
 @app.get("/health")
@@ -261,9 +265,11 @@ def put_preferences(req: PreferencesSyncRequest, user: User = Depends(get_curren
 
 @app.delete(f"{settings.API_PREFIX}/auth/me")
 def delete_my_account(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Right to Erasure: permanently deletes user, reset tokens, and correction logs."""
+    """Right to Erasure: permanently deletes user, reset tokens, preferences, dictionary, and correction logs."""
     db.query(CorrectionLog).filter(CorrectionLog.user_id == user.id).delete()
     db.query(PasswordResetToken).filter(PasswordResetToken.user_id == user.id).delete()
+    db.query(PersonalDictionaryWord).filter(PersonalDictionaryWord.user_id == user.id).delete()
+    db.query(UserPreference).filter(UserPreference.user_id == user.id).delete()
     db.delete(user)
     db.commit()
     return {"status": "deleted", "message": "Account and all associated data permanently deleted."}
@@ -294,11 +300,44 @@ async def check_text(
         w.word.lower()
         for w in db.query(PersonalDictionaryWord).filter(PersonalDictionaryWord.user_id == user.id).all()
     }
+    pref = db.query(UserPreference).filter(UserPreference.user_id == user.id).first()
+    if pref:
+        try:
+            for ignored_word in json.loads(pref.ignored_json or "[]"):
+                if isinstance(ignored_word, str) and ignored_word.strip():
+                    custom_words.add(ignored_word.strip().lower())
+        except Exception:
+            pass
     if custom_words:
         issues = [
             i for i in issues
             if req.text[i.get("offset", 0):i.get("offset", 0) + i.get("length", 0)].lower() not in custom_words
         ]
+    if pref:
+        try:
+            personal_rules = json.loads(pref.rules_json or "{}")
+            if isinstance(personal_rules, dict):
+                for orig_rule, rep_rule in personal_rules.items():
+                    if not orig_rule or not rep_rule or orig_rule.lower() == rep_rule.lower():
+                        continue
+                    for m in re.finditer(rf"\b{re.escape(orig_rule)}\b", req.text, re.IGNORECASE):
+                        s, e = m.start(), m.end()
+                        issues = [
+                            i for i in issues
+                            if e <= i.get("offset", 0) or s >= i.get("offset", 0) + i.get("length", 0)
+                        ]
+                        rep = rep_rule.capitalize() if m.group(0)[0].isupper() and rep_rule[0].islower() else rep_rule
+                        issues.append({
+                            "offset": s,
+                            "length": e - s,
+                            "message": f"Personal preference: '{m.group(0)}' → '{rep}'",
+                            "replacements": [rep],
+                            "rule_id": "PERSONAL_RULE",
+                            "category": "Learned",
+                        })
+                issues.sort(key=lambda x: x.get("offset", 0))
+        except Exception:
+            pass
     quick_fixed = _apply_deterministic_fixes(req.text, issues)
     corrected = (
         quick_fixed
@@ -510,7 +549,7 @@ def remove_dictionary_word(
     return {"status": "deleted", "word": clean}
 
 
-@app.get(f"{settings.API_PREFIX}/stats")
+@app.get(f"{settings.API_PREFIX}/user/stats")
 def get_writing_stats(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     logs = db.query(CorrectionLog).filter(CorrectionLog.user_id == user.id).all()
     total_checks = len(logs)
@@ -524,32 +563,6 @@ def get_writing_stats(user: User = Depends(get_current_user), db: Session = Depe
     }
 
 
-class LearnRequest(BaseModel):
-    original: str = Field(min_length=1, max_length=settings.MAX_TEXT_LENGTH)
-    corrected: str = Field(min_length=1, max_length=settings.MAX_TEXT_LENGTH)
-    mode: str = Field(default="fluent", pattern="^(fluent|professional|concise)$")
-
-
-@app.post(f"{settings.API_PREFIX}/learn")
-def learn_fix(
-    req: LearnRequest,
-    user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-):
-    if not user.data_improvement_consent:
-        return {"status": "skipped", "reason": "consent_disabled"}
-    log = CorrectionLog(
-        user_id=user.id,
-        original_text=req.original,
-        corrected_text=req.corrected,
-        mode=req.mode,
-        accepted=True,
-    )
-    db.add(log)
-    db.commit()
-    return {"status": "saved", "log_id": log.id}
-
-
 @app.post(f"{settings.API_PREFIX}/try-check")
 async def try_check_public(req: TextRequest, request: Request):
     """Public rate-limited check (5 req / 60s per IP) for Try-Now web onboarding."""
@@ -557,4 +570,9 @@ async def try_check_public(req: TextRequest, request: Request):
     issues = await check_with_languagetool(req.text, lang=req.lang)
     corrected = _apply_deterministic_fixes(req.text, issues)
     return {"original": req.text, "corrected": corrected, "issues": issues}
+
+
+_WEB_DIR = Path(__file__).resolve().parents[2] / "web"
+if (_WEB_DIR / "index.html").is_file():
+    app.mount("/", StaticFiles(directory=str(_WEB_DIR), html=True), name="web")
 

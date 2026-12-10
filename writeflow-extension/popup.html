@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <style>
-    body { width: 300px; margin: 0; padding: 14px; font-family: system-ui, sans-serif; background: #020617; color: #f1f5f9; }
+    body { width: 310px; margin: 0; padding: 14px; font-family: system-ui, sans-serif; background: #020617; color: #f1f5f9; }
     h2 { margin: 0 0 10px; font-size: 15px; color: #10b981; }
     input, select { width: 100%; box-sizing: border-box; padding: 8px; margin-bottom: 8px; border-radius: 6px; border: 1px solid #1e293b; background: #0f172a; color: #f1f5f9; }
     button { width: 100%; padding: 8px; border: none; border-radius: 6px; background: #10b981; color: #020617; font-weight: 600; cursor: pointer; margin-bottom: 6px; }
@@ -12,10 +12,17 @@
     .studio-link:hover { background:#0f172a; }
     .err { color: #fb7185; font-size: 12px; margin: 4px 0; }
     .small { font-size: 11px; color: #94a3b8; }
+    .row { display: flex; justify-content: space-between; align-items: center; margin: 6px 0 8px; }
+    .link-btn { width: auto; padding: 3px 8px; margin: 0; font-size: 11px; background: #1e293b; color: #cbd5e1; }
   </style>
 </head>
 <body>
   <h2>WriteFlow AI</h2>
+  <label class="small" style="display:block;margin-bottom:4px;">Server / Engine</label>
+  <select id="backend-select">
+    <option value="https://writeflow.141.148.222.24.sslip.io/api/v1">Cloud API (Oracle) + Offline Harper</option>
+    <option value="http://127.0.0.1:8001/api/v1">Local Windows Server (127.0.0.1:8001)</option>
+  </select>
   <div id="auth-view">
     <input id="email" type="email" placeholder="Email" />
     <input id="password" type="password" placeholder="Password (min 8 chars)" />
@@ -34,12 +41,19 @@
       <option value="fluent">Fluent &amp; Natural</option>
       <option value="professional">Professional</option>
       <option value="concise">Direct &amp; Concise</option>
+      <option value="executive">Executive (Email to CEO)</option>
+      <option value="casual">Casual (Slack / Chat)</option>
+      <option value="academic">Academic</option>
     </select>
     <label class="small" style="display:block;margin-bottom:4px;">English Dialect</label>
     <select id="lang-select">
       <option value="en-US">English (US — analyze)</option>
       <option value="en-GB">English (UK — analyse)</option>
     </select>
+    <div class="row">
+      <span class="small" id="dict-count">Dictionary: 0 words</span>
+      <button id="clear-dict-btn" type="button" class="link-btn">Clear</button>
+    </div>
     <p class="small">Active on all web text fields. Click the floating <strong>W</strong> badge to review &amp; apply fixes.</p>
     <button id="logout-btn" class="secondary">Logout</button>
   </div>
@@ -47,4 +61,3 @@
   <script src="popup.js"></script>
 </body>
 </html>
-

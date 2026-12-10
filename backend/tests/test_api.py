@@ -48,6 +48,14 @@ class TestWriteFlowAPI(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["status"], "ok")
 
+    def test_serves_web_frontend_and_config(self):
+        r = self.client.get("/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("WriteFlow AI", r.text)
+        r_cfg = self.client.get("/config.js")
+        self.assertEqual(r_cfg.status_code, 200)
+        self.assertIn("WRITEFLOW_API_BASE", r_cfg.text)
+
     def test_full_auth_check_feedback_and_erasure_flow(self):
         email = "tester@example.com"
         password = "StrongPassword123!"
@@ -158,7 +166,7 @@ class TestWriteFlowAPI(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertGreaterEqual(r.json()["total_logs"], 1)
 
-        # Cross-device preferences sync
+        # Cross-device preferences sync + personal dictionary + /user/stats
         r = self.client.put(
             "/api/v1/preferences",
             headers=headers,
@@ -168,6 +176,38 @@ class TestWriteFlowAPI(unittest.TestCase):
         r = self.client.get("/api/v1/preferences", headers=headers)
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.json()["rules"].get("nened"), "need")
+
+        r = self.client.post("/api/v1/dictionary", headers=headers, json={"word": "teh"})
+        self.assertEqual(r.status_code, 200)
+        r = self.client.get("/api/v1/dictionary", headers=headers)
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("teh", r.json()["words"])
+
+        with patch("app.engine.httpx.AsyncClient.post", new=AsyncMock(side_effect=RuntimeError("offline"))):
+            r = self.client.post(
+                "/api/v1/check",
+                headers=headers,
+                json={"text": "We nened teh update.", "mode": "fluent", "fast": True},
+            )
+        self.assertEqual(r.status_code, 200)
+        pref_body = r.json()
+        self.assertTrue(any(i.get("rule_id") == "PERSONAL_RULE" and i.get("replacements") == ["need"] for i in pref_body["issues"]))
+        self.assertFalse(any(pref_body["original"][i["offset"]:i["offset"] + i["length"]].lower() == "teh" for i in pref_body["issues"]))
+
+        r = self.client.delete("/api/v1/dictionary/teh", headers=headers)
+        self.assertEqual(r.status_code, 200)
+
+        r = self.client.post(
+            "/api/v1/learn",
+            headers=headers,
+            json={"original": "fyi check this", "corrected": "Please review this", "mode": "executive"},
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["status"], "ok")
+
+        r = self.client.get("/api/v1/user/stats", headers=headers)
+        self.assertEqual(r.status_code, 200)
+        self.assertGreaterEqual(r.json()["total_checks"], 1)
 
         # Revoke consent -> /check should not create log_id
         r = self.client.patch(

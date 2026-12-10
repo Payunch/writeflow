@@ -184,6 +184,14 @@ select { background-color: #0f172a; }
   background: rgba(245, 158, 11, 0.16);
   border-bottom: 2px wavy #f59e0b;
 }
+.wf-mark-delivery {
+  background: rgba(168, 85, 247, 0.16);
+  border-bottom: 2px wavy #a855f7;
+}
+.wf-mark-learned {
+  background: rgba(16, 185, 129, 0.16);
+  border-bottom: 2px wavy #10b981;
+}
 .wf-badge {
   display: inline-block;
   font-size: 0.6875rem;
@@ -195,6 +203,34 @@ select { background-color: #0f172a; }
 .wf-badge-correctness { background: rgba(244, 63, 94, 0.18); color: #fda4af; }
 .wf-badge-clarity { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
 .wf-badge-style { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+.wf-badge-delivery { background: rgba(168, 85, 247, 0.18); color: #d8b4fe; }
+.wf-badge-learned { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+.wf-filter-pill {
+  padding: 0.25rem 0.625rem;
+  border-radius: 9999px;
+  border: 1px solid #1e293b;
+  background: #020617;
+  color: #94a3b8;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wf-filter-pill:hover { color: #f1f5f9; border-color: #334155; }
+.wf-filter-pill.is-active {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #6ee7b7;
+}
+.wf-card-action {
+  background: transparent;
+  border: 1px solid #334155;
+  border-radius: 0.375rem;
+  color: #94a3b8;
+  font-size: 0.6875rem;
+  padding: 0.15rem 0.45rem;
+  cursor: pointer;
+}
+.wf-card-action:hover { color: #f1f5f9; border-color: #64748b; }
 .wf-pill-btn {
   display: inline-flex;
   align-items: center;

@@ -8,6 +8,8 @@
   let panel = null;
   let overlay = null;
   let panelOpen = false;
+  let undoHistory = [];
+  let panelError = "";
 
   function safeSendMessage(msg, cb) {
     try {
@@ -87,6 +89,15 @@
         }
         .cat.Clarity { background: rgba(56,189,248,0.2); color: #7dd3fc; }
         .cat.Style { background: rgba(245,158,11,0.2); color: #fcd34d; }
+        .cat.Delivery { background: rgba(168,85,247,0.2); color: #d8b4fe; }
+        .cat.Learned { background: rgba(16,185,129,0.2); color: #6ee7b7; }
+        .card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+        .dict-btn {
+          background: transparent; color: #94a3b8; border: 1px solid #334155;
+          border-radius: 5px; padding: 1px 6px; font-size: 10px; cursor: pointer;
+        }
+        .dict-btn:hover { color: #f8fafc; border-color: #64748b; }
+        .err-banner { font-size: 11px; color: #fda4af; background: rgba(244,63,94,0.14); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
         .msg { font-size: 11.5px; color: #cbd5e1; margin: 4px 0 6px; line-height: 1.4; }
         .rep-btn {
           background: rgba(16,185,129,0.18); color: #6ee7b7;
@@ -105,6 +116,8 @@
         .mk-Spelling, .mk-Correctness { border-bottom: 2px wavy #f43f5e; background: rgba(244,63,94,0.12); }
         .mk-Clarity { border-bottom: 2px wavy #38bdf8; background: rgba(56,189,248,0.12); }
         .mk-Style { border-bottom: 2px wavy #f59e0b; background: rgba(245,158,11,0.12); }
+        .mk-Delivery { border-bottom: 2px wavy #a855f7; background: rgba(168,85,247,0.12); }
+        .mk-Learned { border-bottom: 2px wavy #10b981; background: rgba(16,185,129,0.12); }
       </style>
       <div class="overlay"></div>
       <button class="badge" type="button"><span class="dot">W</span><span class="lbl">✓</span></button>
@@ -119,6 +132,7 @@
       e.preventDefault();
       e.stopPropagation();
       panelOpen = !panelOpen;
+      if (panelOpen) panelError = "";
       renderPanel();
     });
   }
@@ -307,6 +321,8 @@
     const end = start + issue.length;
     if (start < 0 || end > text.length) return;
     const origSlice = text.slice(start, end);
+    undoHistory.push({ el: activeEl, text });
+    if (undoHistory.length > 20) undoHistory.shift();
     if (!replaceElSpan(activeEl, start, issue.length, rep)) return;
     if (currentData?.log_id) {
       safeSendMessage({ type: "FEEDBACK", log_id: currentData.log_id, accepted: true });
@@ -337,6 +353,10 @@
       }
     } else if (currentData.corrected) {
       updated = currentData.corrected;
+    }
+    if (updated !== origText) {
+      undoHistory.push({ el: activeEl, text: origText });
+      if (undoHistory.length > 20) undoHistory.shift();
     }
     setElText(activeEl, updated);
     if (currentData.log_id) {
@@ -376,27 +396,54 @@
     aiBtn.append(aiMark, aiLabel);
     aiBtn.onclick = () => {
       if (!activeEl) return;
+      panelError = "";
       aiBtn.disabled = true;
       aiBtn.classList.add("is-generating");
       aiBtn.setAttribute("aria-busy", "true");
       aiLabel.textContent = "Rewriting...";
-      const text = getElText(activeEl).trim();
+      const origText = getElText(activeEl);
+      const text = origText.trim();
       safeSendMessage({ type: "CHECK_TEXT", text, fast: false }, (resp) => {
         aiBtn.disabled = false;
         aiBtn.classList.remove("is-generating");
         aiBtn.setAttribute("aria-busy", "false");
         aiLabel.textContent = "AI Rewrite";
         if (resp && resp.data && resp.data.corrected) {
+          undoHistory.push({ el: activeEl, text: origText });
+          if (undoHistory.length > 20) undoHistory.shift();
           setElText(activeEl, resp.data.corrected);
           if (resp.data.log_id) {
             safeSendMessage({ type: "FEEDBACK", log_id: resp.data.log_id, accepted: true });
           }
           panelOpen = false;
           scheduleCheck(activeEl);
+        } else if (resp && resp.error) {
+          panelError = resp.error;
+          renderPanel();
         }
       });
     };
     actions.appendChild(aiBtn);
+    const canUndo = undoHistory.some((u) => u.el === activeEl);
+    if (canUndo) {
+      const undoBtn = document.createElement("button");
+      undoBtn.className = "btn-fixall";
+      undoBtn.style.background = "#334155";
+      undoBtn.style.color = "#f1f5f9";
+      undoBtn.type = "button";
+      undoBtn.textContent = "Undo";
+      undoBtn.onclick = () => {
+        for (let i = undoHistory.length - 1; i >= 0; i--) {
+          if (undoHistory[i].el === activeEl) {
+            const [item] = undoHistory.splice(i, 1);
+            setElText(activeEl, item.text);
+            scheduleCheck(activeEl);
+            break;
+          }
+        }
+      };
+      actions.appendChild(undoBtn);
+    }
     if (fixableCount > 0 || (currentData.corrected && currentData.corrected.trim() !== getElText(activeEl).trim())) {
       const fixAll = document.createElement("button");
       fixAll.className = "btn-fixall";
@@ -417,19 +464,44 @@
     head.appendChild(actions);
     panel.appendChild(head);
 
+    if (panelError) {
+      const errDiv = document.createElement("div");
+      errDiv.className = "err-banner";
+      errDiv.textContent = panelError;
+      panel.appendChild(errDiv);
+    }
+
     if (!issues.length) {
       const empty = document.createElement("div");
       empty.className = "empty";
       empty.textContent = "No grammar or spelling issues detected.";
       panel.appendChild(empty);
     } else {
+      const fullText = getElText(activeEl);
       issues.forEach((iss) => {
         const card = document.createElement("div");
         card.className = "card";
+        const cardHead = document.createElement("div");
+        cardHead.className = "card-head";
         const cat = document.createElement("span");
         cat.className = `cat ${iss.category || "Correctness"}`;
         cat.textContent = iss.category || "Correctness";
-        card.appendChild(cat);
+        cardHead.appendChild(cat);
+
+        const snippet = fullText.slice(iss.offset, iss.offset + iss.length).trim();
+        if (snippet && /^[A-Za-z'-]{2,}$/.test(snippet)) {
+          const dictBtn = document.createElement("button");
+          dictBtn.type = "button";
+          dictBtn.className = "dict-btn";
+          dictBtn.textContent = "+ Dictionary";
+          dictBtn.onclick = () => {
+            safeSendMessage({ type: "ADD_DICT_WORD", word: snippet });
+            currentData.issues = (currentData.issues || []).filter((item) => item !== iss);
+            renderPanel();
+          };
+          cardHead.appendChild(dictBtn);
+        }
+        card.appendChild(cardHead);
 
         const msg = document.createElement("div");
         msg.className = "msg";

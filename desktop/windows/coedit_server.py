@@ -11,6 +11,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from transformers import AutoTokenizer, T5ForConditionalGeneration  # noqa: E402
 from app.readability import split_sentences  # noqa: E402
+from app.rewrite_safety import build_rewrite_prompt, preserve_sentence_terminators  # noqa: E402
 
 MODEL_ID = "grammarly/coedit-large"
 _TOKENIZER = None
@@ -26,20 +27,15 @@ def _ensure_model():
 
 def rewrite_text(text: str, mode: str = "fluent") -> str:
     _ensure_model()
-    prefixes = {
-        "fluent": "Make this text fluent and fix all grammar and spelling errors: ",
-        "professional": "Make this text more formal: ",
-        "concise": "Make this text more concise: ",
-    }
-    prefix = prefixes.get(mode, prefixes["fluent"])
     sentences = split_sentences(text) or [text]
     out_parts = []
     for sent in sentences:
-        inp = _TOKENIZER(prefix + sent, return_tensors="pt", truncation=True, max_length=256).input_ids
+        prompt = build_rewrite_prompt(sent, mode)
+        inp = _TOKENIZER(prompt, return_tensors="pt", truncation=True, max_length=256).input_ids
         out = _MODEL.generate(inp, max_length=256, num_beams=4)
         fixed = _TOKENIZER.decode(out[0], skip_special_tokens=True).strip()
         out_parts.append(fixed or sent)
-    return " ".join(out_parts)
+    return preserve_sentence_terminators(text, out_parts)
 
 
 class Handler(BaseHTTPRequestHandler):
