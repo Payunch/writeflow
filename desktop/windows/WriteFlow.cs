@@ -671,7 +671,10 @@ namespace WriteFlowWindows
     {
         private const int WS_EX_NOACTIVATE = 0x08000000;
         private const int WS_EX_TOOLWINDOW = 0x00000080;
-        private readonly Button _btn;
+        private readonly System.Windows.Forms.Timer _animTimer;
+        private float _angle = 0f;
+        private int _issueCount = 0;
+        private bool _checking = false;
 
         public event Action PillClicked;
 
@@ -681,25 +684,50 @@ namespace WriteFlowWindows
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
             TopMost = true;
-            Width = 68;
-            Height = 30;
+            Width = 72;
+            Height = 32;
             BackColor = Color.FromArgb(15, 23, 42);
             DoubleBuffered = true;
+            Cursor = Cursors.Hand;
 
-            _btn = new Button
+            var path = new System.Drawing.Drawing2D.GraphicsPath();
+            int r = 15;
+            path.AddArc(0, 0, r * 2, r * 2, 180, 90);
+            path.AddArc(Width - r * 2, 0, r * 2, r * 2, 270, 90);
+            path.AddArc(Width - r * 2, Height - r * 2, r * 2, r * 2, 0, 90);
+            path.AddArc(0, Height - r * 2, r * 2, r * 2, 90, 90);
+            path.CloseFigure();
+            Region = new Region(path);
+
+            _animTimer = new System.Windows.Forms.Timer { Interval = 45 };
+            _animTimer.Tick += (s, e) => { _angle = (_angle + 16f) % 360f; Invalidate(); };
+            Click += (s, e) => { if (PillClicked != null) PillClicked(); };
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            var accent = _issueCount > 0 ? Color.FromArgb(244, 63, 94) : Color.FromArgb(16, 185, 129);
+            using (var dotBrush = new SolidBrush(accent))
+                e.Graphics.FillEllipse(dotBrush, 5, 5, 22, 22);
+
+            if (_checking || _issueCount > 0)
             {
-                Dock = DockStyle.Fill,
-                FlatStyle = FlatStyle.Flat,
-                BackColor = Color.FromArgb(15, 23, 42),
-                ForeColor = Color.FromArgb(16, 185, 129),
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
-                Text = "W ✓",
-                Cursor = Cursors.Hand
-            };
-            _btn.FlatAppearance.BorderColor = Color.FromArgb(16, 185, 129);
-            _btn.FlatAppearance.BorderSize = 1;
-            _btn.Click += (s, e) => { if (PillClicked != null) PillClicked(); };
-            Controls.Add(_btn);
+                var ringColor = _checking ? Color.FromArgb(56, 189, 248) : Color.FromArgb(253, 164, 175);
+                using (var ringPen = new Pen(ringColor, 2.2f))
+                    e.Graphics.DrawArc(ringPen, 3, 3, 26, 26, _angle, 115);
+            }
+
+            using (var wfFont = new Font("Segoe UI", 9f, FontStyle.Bold))
+            using (var darkBrush = new SolidBrush(Color.FromArgb(2, 6, 23)))
+            using (var txtBrush = new SolidBrush(Color.FromArgb(241, 245, 249)))
+            {
+                var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+                e.Graphics.DrawString("W", wfFont, darkBrush, new RectangleF(5, 5, 22, 22), sf);
+                string label = _checking ? "..." : (_issueCount > 0 ? _issueCount.ToString() : "✓");
+                e.Graphics.DrawString(label, wfFont, txtBrush, new RectangleF(29, 4, 38, 24), sf);
+            }
         }
 
         protected override CreateParams CreateParams
@@ -716,18 +744,11 @@ namespace WriteFlowWindows
 
         public void UpdateBadge(int issueCount, Rectangle anchorRect)
         {
-            if (issueCount > 0)
-            {
-                _btn.Text = "W " + issueCount;
-                _btn.ForeColor = Color.FromArgb(251, 113, 133);
-                _btn.FlatAppearance.BorderColor = Color.FromArgb(244, 63, 94);
-            }
-            else
-            {
-                _btn.Text = "W ✓";
-                _btn.ForeColor = Color.FromArgb(16, 185, 129);
-                _btn.FlatAppearance.BorderColor = Color.FromArgb(51, 65, 85);
-            }
+            _issueCount = issueCount;
+            _checking = false;
+            if (_issueCount > 0) _animTimer.Start();
+            else _animTimer.Stop();
+            Invalidate();
 
             Rectangle screen = Screen.FromRectangle(anchorRect).WorkingArea;
             int x = Math.Min(screen.Right - Width - 6, Math.Max(screen.Left + 6, anchorRect.Right - Width - 8));
