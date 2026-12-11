@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 
 MAX_TEXT_LENGTH = 5000
@@ -19,6 +19,17 @@ class TextSnapshot:
     context_end: int
     context: str
     caret: int
+
+
+@dataclass(frozen=True)
+class UnderlineSpan:
+    x: int
+    y: int
+    width: int
+    height: int
+    category: str
+    message: str
+    replacement: str = ""
 
 
 def sentence_range(text: str, caret: int) -> Optional[Tuple[int, int]]:
@@ -176,3 +187,112 @@ def snapshot_is_current(snapshot: TextSnapshot, atspi: Any) -> bool:
         text_iface.getText(snapshot.context_start, snapshot.context_end)
         == snapshot.context
     )
+
+
+def _unpack_rect(rect: Any) -> Optional[Tuple[int, int, int, int]]:
+    if rect is None:
+        return None
+    if isinstance(rect, (tuple, list)) and len(rect) == 4:
+        return int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3])
+    if all(hasattr(rect, attr) for attr in ("x", "y", "width", "height")):
+        return int(rect.x), int(rect.y), int(rect.width), int(rect.height)
+    return None
+
+
+def clip_rect_to_bounds(
+    rect: Tuple[int, int, int, int],
+    bounds: Optional[Tuple[int, int, int, int]],
+) -> Optional[Tuple[int, int, int, int]]:
+    x, y, w, h = rect
+    if w < 2 or h < 4 or h > 160:
+        return None
+    if bounds is None:
+        return x, y, w, h
+    bx, by, bw, bh = bounds
+    if bw < 8 or bh < 8:
+        return None
+    x1 = max(x, bx)
+    y1 = max(y, by)
+    x2 = min(x + w, bx + bw)
+    y2 = min(y + h, by + bh)
+    if x2 - x1 < 2 or y2 - y1 < 4:
+        return None
+    return x1, y1, x2 - x1, y2 - y1
+
+
+def accessible_bounds(accessible: Any, atspi: Any) -> Optional[Tuple[int, int, int, int]]:
+    try:
+        component = accessible.queryComponent()
+        return _unpack_rect(component.getExtents(atspi.DESKTOP_COORDS))
+    except Exception:
+        return None
+
+
+def underline_spans_from_issues(
+    snapshot: TextSnapshot,
+    issues: List[Dict[str, Any]],
+    atspi: Any,
+    max_issues: int = 25,
+) -> Tuple[Optional[Tuple[int, int, int, int]], List[UnderlineSpan]]:
+    bounds = accessible_bounds(snapshot.accessible, atspi)
+    if not issues:
+        return bounds, []
+
+    try:
+        text_iface = snapshot.accessible.queryText()
+    except Exception:
+        return bounds, []
+
+    spans: List[UnderlineSpan] = []
+    for issue in issues[:max_issues]:
+        rel_offset = int(issue.get("offset", 0))
+        length = int(issue.get("length", 0))
+        if rel_offset < 0 or length <= 0 or rel_offset + length > len(snapshot.text):
+            continue
+        abs_start = snapshot.start + rel_offset
+        abs_end = abs_start + length
+
+        rect: Optional[Tuple[int, int, int, int]] = None
+        try:
+            if hasattr(text_iface, "getRangeExtents"):
+                rect = _unpack_rect(
+                    text_iface.getRangeExtents(abs_start, abs_end, atspi.DESKTOP_COORDS)
+                )
+        except Exception:
+            rect = None
+
+        if rect is None or rect[2] < 2 or rect[3] < 4:
+            try:
+                first = _unpack_rect(
+                    text_iface.getCharacterExtents(abs_start, atspi.DESKTOP_COORDS)
+                )
+                last = _unpack_rect(
+                    text_iface.getCharacterExtents(abs_end - 1, atspi.DESKTOP_COORDS)
+                )
+                if first and last and abs(first[1] - last[1]) <= 6:
+                    x1 = min(first[0], last[0])
+                    x2 = max(first[0] + first[2], last[0] + last[2])
+                    y1 = min(first[1], last[1])
+                    h = max(first[3], last[3])
+                    rect = (x1, y1, x2 - x1, h)
+            except Exception:
+                rect = None
+
+        if rect is None:
+            continue
+        clipped = clip_rect_to_bounds(rect, bounds)
+        if clipped is None:
+            continue
+        repls = issue.get("replacements") or []
+        spans.append(
+            UnderlineSpan(
+                x=clipped[0],
+                y=clipped[1],
+                width=clipped[2],
+                height=clipped[3],
+                category=str(issue.get("category") or "Correctness"),
+                message=str(issue.get("message") or ""),
+                replacement=str(repls[0]) if repls else "",
+            )
+        )
+    return bounds, spans

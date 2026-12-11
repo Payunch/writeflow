@@ -17,7 +17,7 @@ except ImportError as error:
 
 import keyring
 from PyQt5.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QIcon, QPainter, QPixmap
+from PyQt5.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QAction,
     QApplication,
@@ -34,7 +34,13 @@ from PyQt5.QtWidgets import (
 )
 
 from . import api
-from .text import TextSnapshot, snapshot_from_accessible, snapshot_is_current
+from .text import (
+    TextSnapshot,
+    UnderlineSpan,
+    snapshot_from_accessible,
+    snapshot_is_current,
+    underline_spans_from_issues,
+)
 
 logger = logging.getLogger("writeflow_atspi")
 KEYRING_SERVICE = "writeflow-ai"
@@ -128,6 +134,89 @@ class SuggestionCard(QWidget):
         self.raise_()
 
 
+class InlineUnderlineOverlay(QWidget):
+    def __init__(self) -> None:
+        super().__init__(
+            None,
+            Qt.Tool
+            | Qt.WindowStaysOnTopHint
+            | Qt.FramelessWindowHint
+            | Qt.WindowDoesNotAcceptFocus
+            | Qt.WindowTransparentForInput,
+        )
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, True)
+        self._origin = (0, 0)
+        self._spans: list[UnderlineSpan] = []
+
+    @staticmethod
+    def _color_for_category(category: str) -> QColor:
+        cat = category.lower()
+        if cat == "spelling":
+            return QColor(244, 63, 94, 235)
+        if cat == "clarity":
+            return QColor(139, 92, 246, 235)
+        if cat == "learned":
+            return QColor(16, 185, 129, 235)
+        return QColor(59, 130, 246, 235)
+
+    def show_spans(
+        self,
+        container_bounds: Optional[Tuple[int, int, int, int]],
+        spans: list[UnderlineSpan],
+    ) -> None:
+        if not spans:
+            self.clear()
+            return
+        if container_bounds is None:
+            min_x = min(s.x for s in spans)
+            min_y = min(s.y for s in spans)
+            max_x = max(s.x + s.width for s in spans)
+            max_y = max(s.y + s.height for s in spans)
+            bx, by, bw, bh = min_x, min_y, max(12, max_x - min_x), max(12, max_y - min_y)
+        else:
+            bx, by, bw, bh = container_bounds
+        self._origin = (bx, by)
+        self._spans = list(spans)
+        self.setGeometry(bx, by, bw, bh)
+        self.show()
+        self.raise_()
+        self.update()
+
+    def clear(self) -> None:
+        self._spans = []
+        self.hide()
+
+    def paintEvent(self, event: Any) -> None:
+        del event
+        if not self._spans:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        ox, oy = self._origin
+        for span in self._spans:
+            x1 = max(0, span.x - ox)
+            x2 = min(self.width(), span.x + span.width - ox)
+            if x2 - x1 < 4:
+                continue
+            y_base = min(self.height() - 3, max(3, span.y + span.height - oy - 1))
+            path = QPainterPath()
+            up = True
+            path.moveTo(x1, y_base - 1.4)
+            x = x1 + 3
+            while x <= x2:
+                path.lineTo(x, y_base + (-1.4 if up else 1.2))
+                up = not up
+                x += 3
+            pen = QPen(self._color_for_category(span.category), 1.6)
+            pen.setCapStyle(Qt.RoundCap)
+            pen.setJoinStyle(Qt.RoundJoin)
+            painter.setPen(pen)
+            painter.drawPath(path)
+        painter.end()
+
+
 class WriteFlowWatcher:
     def __init__(self, application: QApplication) -> None:
         self.application = application
@@ -154,17 +243,24 @@ class WriteFlowWatcher:
         self.card = SuggestionCard()
         self.card.apply_requested.connect(self.apply_suggestion)
         self.card.dismiss_requested.connect(self.dismiss_suggestion)
+        self.overlay = InlineUnderlineOverlay()
+        self.inline_underlines_enabled = True
 
         self.tray = QSystemTrayIcon(QIcon(self.make_icon()), application)
         menu = QMenu()
         self.enable_action = QAction("Enable writing suggestions", menu)
         self.enable_action.setCheckable(True)
         self.enable_action.toggled.connect(self.set_monitoring)
+        self.underline_action = QAction("Show inline underlines", menu)
+        self.underline_action.setCheckable(True)
+        self.underline_action.setChecked(True)
+        self.underline_action.toggled.connect(self.set_inline_underlines)
         login_action = QAction("Sign in", menu)
         login_action.triggered.connect(self.sign_in)
         quit_action = QAction("Quit", menu)
         quit_action.triggered.connect(self.quit)
         menu.addAction(self.enable_action)
+        menu.addAction(self.underline_action)
         menu.addAction(login_action)
         menu.addSeparator()
         menu.addAction(quit_action)
@@ -248,12 +344,18 @@ class WriteFlowWatcher:
             logger.warning("Could not store token in system keyring: %s", type(error).__name__)
         return True
 
+    def set_inline_underlines(self, enabled: bool) -> None:
+        self.inline_underlines_enabled = enabled
+        if not enabled:
+            self.overlay.clear()
+
     def set_monitoring(self, enabled: bool) -> None:
         if not enabled:
             self.monitor_enabled.clear()
             self.debounce.stop()
             self.generation += 1
             self.current_snapshot = None
+            self.overlay.clear()
             self.dismiss_suggestion()
             self.set_status("WriteFlow AI — monitoring off")
             return
@@ -289,6 +391,7 @@ class WriteFlowWatcher:
 
     def on_snapshot(self, snapshot: TextSnapshot) -> None:
         self.generation += 1
+        self.overlay.clear()
         self.dismiss_suggestion()
         self.current_snapshot = snapshot
         self.debounce.start()
@@ -350,6 +453,13 @@ class WriteFlowWatcher:
             return
 
         corrected = result.get("corrected", "").strip()
+        issues = result.get("issues") or []
+        if self.inline_underlines_enabled and issues:
+            bounds, spans = underline_spans_from_issues(snapshot, issues, pyatspi)
+            self.overlay.show_spans(bounds, spans)
+        else:
+            self.overlay.clear()
+
         if not corrected or corrected == snapshot.text.strip():
             return
 
@@ -393,6 +503,7 @@ class WriteFlowWatcher:
 
         self.send_feedback_async(accepted=True)
         self.pending_snapshot = None
+        self.overlay.clear()
         self.card.hide()
         self.set_status("Suggestion applied")
 
@@ -401,6 +512,7 @@ class WriteFlowWatcher:
             self.send_feedback_async(accepted=False)
         self.pending_snapshot = None
         self.pending_log_id = None
+        self.overlay.clear()
         self.card.hide()
 
     def send_feedback_async(self, accepted: bool) -> None:
@@ -424,6 +536,7 @@ class WriteFlowWatcher:
     def quit(self) -> None:
         self.monitor_enabled.clear()
         self.debounce.stop()
+        self.overlay.close()
         self.card.close()
         try:
             pyatspi.Registry.stop()

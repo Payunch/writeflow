@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Net;
 using System.Runtime.InteropServices;
@@ -12,6 +13,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 using System.Windows.Automation;
+using System.Windows.Automation.Text;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -19,9 +21,13 @@ namespace WriteFlowWindows
 {
     static class Program
     {
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDPIAware();
+
         [STAThread]
         static void Main()
         {
+            try { SetProcessDPIAware(); } catch { }
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -37,6 +43,13 @@ namespace WriteFlowWindows
         public int Length;
         public string Original;
         public string Replacement;
+    }
+
+    public class UnderlineSpan
+    {
+        public Rectangle Bounds;
+        public string Category;
+        public LocalIssue Issue;
     }
 
     public static class LearnedRuleStore
@@ -406,6 +419,34 @@ namespace WriteFlowWindows
                 {
                     Category = "Correctness",
                     Message = "Use '" + rep + "' instead of '" + m.Value + "'.",
+                    Offset = m.Index,
+                    Length = m.Length,
+                    Original = m.Value,
+                    Replacement = rep
+                });
+            }
+
+            foreach (Match m in Regex.Matches(text, @"\bwhat\s+the\s+happened\b", RegexOptions.IgnoreCase))
+            {
+                string rep = char.IsUpper(m.Value[0]) ? "What happened" : "what happened";
+                issues.Add(new LocalIssue
+                {
+                    Category = "Correctness",
+                    Message = "Remove extra 'the': '" + rep + "'.",
+                    Offset = m.Index,
+                    Length = m.Length,
+                    Original = m.Value,
+                    Replacement = rep
+                });
+            }
+
+            foreach (Match m in Regex.Matches(text, @"\b(need|needs|needed|want|wants|wanted|try|tried|have|has|had)\s+to\s+verified\b", RegexOptions.IgnoreCase))
+            {
+                string rep = m.Groups[1].Value + " to verify";
+                issues.Add(new LocalIssue
+                {
+                    Category = "Correctness",
+                    Message = "Use base verb after 'to': '" + rep + "'.",
                     Offset = m.Index,
                     Length = m.Length,
                     Original = m.Value,
@@ -859,6 +900,216 @@ namespace WriteFlowWindows
         }
     }
 
+    public class InlineUnderlineOverlayForm : Form
+    {
+        private const int WS_EX_NOACTIVATE = 0x08000000;
+        private const int WS_EX_TOOLWINDOW = 0x00000080;
+        private const int WS_EX_TRANSPARENT = 0x00000020;
+        private const int WS_EX_LAYERED = 0x00080000;
+        private const int ULW_ALPHA = 0x02;
+        private const byte AC_SRC_OVER = 0x00;
+        private const byte AC_SRC_ALPHA = 0x01;
+        private const int WM_NCHITTEST = 0x0084;
+        private const int HTTRANSPARENT = -1;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WIN32_POINT { public int x, y; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WIN32_SIZE { public int cx, cy; }
+
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        private struct BLENDFUNCTION
+        {
+            public byte BlendOp;
+            public byte BlendFlags;
+            public byte SourceConstantAlpha;
+            public byte AlphaFormat;
+        }
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool UpdateLayeredWindow(
+            IntPtr hwnd,
+            IntPtr hdcDst,
+            ref WIN32_POINT pptDst,
+            ref WIN32_SIZE psize,
+            IntPtr hdcSrc,
+            ref WIN32_POINT pptSrc,
+            int crKey,
+            ref BLENDFUNCTION pblend,
+            int dwFlags);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetDC(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleDC(IntPtr hDC);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteDC(IntPtr hDC);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr hObject);
+
+        private string _lastRenderKey = "";
+
+        public InlineUnderlineOverlayForm()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            ShowInTaskbar = false;
+            TopMost = true;
+            Width = 1;
+            Height = 1;
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_LAYERED;
+                return cp;
+            }
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_NCHITTEST)
+            {
+                m.Result = (IntPtr)HTTRANSPARENT;
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        public void HideOverlay()
+        {
+            _lastRenderKey = "";
+            if (Visible) Hide();
+        }
+
+        private static Color ColorForCategory(string category)
+        {
+            if (string.Equals(category, "Spelling", StringComparison.OrdinalIgnoreCase))
+                return Color.FromArgb(235, 244, 63, 94);
+            if (string.Equals(category, "Clarity", StringComparison.OrdinalIgnoreCase))
+                return Color.FromArgb(235, 139, 92, 246);
+            if (string.Equals(category, "Learned", StringComparison.OrdinalIgnoreCase))
+                return Color.FromArgb(235, 16, 185, 129);
+            return Color.FromArgb(235, 59, 130, 246);
+        }
+
+        public void UpdateUnderlines(Rectangle containerBounds, List<UnderlineSpan> spans)
+        {
+            if (spans == null || spans.Count == 0 || containerBounds.Width < 12 || containerBounds.Height < 12)
+            {
+                HideOverlay();
+                return;
+            }
+
+            var sb = new StringBuilder();
+            sb.Append(containerBounds.Left).Append(',').Append(containerBounds.Top).Append(',')
+              .Append(containerBounds.Width).Append(',').Append(containerBounds.Height).Append('|');
+            foreach (var sp in spans)
+            {
+                sb.Append(sp.Bounds.Left).Append(',').Append(sp.Bounds.Top).Append(',')
+                  .Append(sp.Bounds.Width).Append(',').Append(sp.Bounds.Height).Append(':')
+                  .Append(sp.Category).Append(';');
+            }
+            string renderKey = sb.ToString();
+            if (renderKey == _lastRenderKey && Visible) return;
+            _lastRenderKey = renderKey;
+
+            Location = new Point(containerBounds.Left, containerBounds.Top);
+            Size = new Size(containerBounds.Width, containerBounds.Height);
+            if (!Visible) Show();
+
+            using (var bmp = new Bitmap(containerBounds.Width, containerBounds.Height, PixelFormat.Format32bppArgb))
+            {
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.Clear(Color.Transparent);
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    foreach (var sp in spans)
+                    {
+                        int x1 = Math.Max(0, sp.Bounds.Left - containerBounds.Left);
+                        int x2 = Math.Min(containerBounds.Width, sp.Bounds.Right - containerBounds.Left);
+                        if (x2 - x1 < 4) continue;
+                        int yBase = Math.Min(containerBounds.Height - 3, Math.Max(3, sp.Bounds.Bottom - containerBounds.Top - 1));
+                        DrawSquiggle(g, x1, x2, yBase, ColorForCategory(sp.Category));
+                    }
+                }
+                ApplyBitmap(bmp, containerBounds.Left, containerBounds.Top);
+            }
+        }
+
+        private static void DrawSquiggle(Graphics g, int x1, int x2, int yBase, Color color)
+        {
+            var pts = new List<PointF>();
+            int step = 3;
+            bool up = true;
+            for (int x = x1; x <= x2; x += step)
+            {
+                pts.Add(new PointF(x, yBase + (up ? -1.4f : 1.2f)));
+                up = !up;
+            }
+            if (pts.Count < 2)
+            {
+                pts.Add(new PointF(x2, yBase));
+            }
+            using (var pen = new Pen(color, 1.6f))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                pen.LineJoin = LineJoin.Round;
+                g.DrawLines(pen, pts.ToArray());
+            }
+        }
+
+        private void ApplyBitmap(Bitmap bmp, int left, int top)
+        {
+            IntPtr screenDc = IntPtr.Zero;
+            IntPtr memDc = IntPtr.Zero;
+            IntPtr hBitmap = IntPtr.Zero;
+            IntPtr oldBitmap = IntPtr.Zero;
+            try
+            {
+                screenDc = GetDC(IntPtr.Zero);
+                memDc = CreateCompatibleDC(screenDc);
+                hBitmap = bmp.GetHbitmap(Color.FromArgb(0));
+                oldBitmap = SelectObject(memDc, hBitmap);
+
+                var size = new WIN32_SIZE { cx = bmp.Width, cy = bmp.Height };
+                var topPos = new WIN32_POINT { x = left, y = top };
+                var srcPos = new WIN32_POINT { x = 0, y = 0 };
+                var blend = new BLENDFUNCTION
+                {
+                    BlendOp = AC_SRC_OVER,
+                    BlendFlags = 0,
+                    SourceConstantAlpha = 255,
+                    AlphaFormat = AC_SRC_ALPHA
+                };
+                UpdateLayeredWindow(Handle, screenDc, ref topPos, ref size, memDc, ref srcPos, 0, ref blend, ULW_ALPHA);
+            }
+            finally
+            {
+                if (oldBitmap != IntPtr.Zero && memDc != IntPtr.Zero) SelectObject(memDc, oldBitmap);
+                if (hBitmap != IntPtr.Zero) DeleteObject(hBitmap);
+                if (memDc != IntPtr.Zero) DeleteDC(memDc);
+                if (screenDc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, screenDc);
+            }
+        }
+    }
+
     public class HotkeyWindow : NativeWindow, IDisposable
     {
         public const int WM_HOTKEY = 0x0312;
@@ -976,6 +1227,8 @@ namespace WriteFlowWindows
             public RECT rcCaret;
         }
 
+        private const int EM_POSFROMCHAR = 0x00D6;
+
         [DllImport("user32.dll")]
         private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
         [DllImport("user32.dll")]
@@ -990,17 +1243,24 @@ namespace WriteFlowWindows
         private static extern bool GetGUIThreadInfo(uint idThread, ref GUITHREADINFO lpgui);
         [DllImport("user32.dll")]
         private static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int Msg, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
 
         private readonly NotifyIcon _trayIcon;
         private readonly HotkeyWindow _hotkeyWindow;
         private readonly FloatingPillForm _pill;
+        private readonly InlineUnderlineOverlayForm _underlineOverlay;
         private readonly System.Windows.Forms.Timer _watchTimer;
+        private readonly System.Windows.Forms.Timer _precomputeTimer;
         private readonly string _tokenPath;
         private readonly string _backendModePath;
         private string _token;
         private string _mode = "fluent";
         private string _lang = "en-US";
         private bool _autoWatch = true;
+        private bool _inlineUnderlines = true;
         private bool _useLocalBackend = false;
 
         private AutomationElement _lastTargetEl;
@@ -1011,6 +1271,9 @@ namespace WriteFlowWindows
         private string _undoText = null;
         private AutomationElement _undoEl = null;
         private IntPtr _undoHwnd = IntPtr.Zero;
+        private readonly object _aiCacheLock = new object();
+        private readonly Dictionary<string, string> _aiCache = new Dictionary<string, string>();
+        private string _aiInFlightKey = null;
         private bool _popupOpen = false;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
 
@@ -1042,10 +1305,18 @@ namespace WriteFlowWindows
 
             _pill = new FloatingPillForm();
             _pill.PillClicked += OnPillClicked;
+            _underlineOverlay = new InlineUnderlineOverlayForm();
 
             _watchTimer = new System.Windows.Forms.Timer { Interval = 350 };
             _watchTimer.Tick += OnWatchTick;
             _watchTimer.Start();
+
+            _precomputeTimer = new System.Windows.Forms.Timer { Interval = 900 };
+            _precomputeTimer.Tick += (s, e) =>
+            {
+                _precomputeTimer.Stop();
+                PrecomputeAiRewriteAsync(_lastText, _lastIssues, _mode);
+            };
 
             _hotkeyWindow = new HotkeyWindow();
             _hotkeyWindow.HotkeyPressed += OnHotkeyPressed;
@@ -1092,9 +1363,18 @@ namespace WriteFlowWindows
             {
                 _autoWatch = !_autoWatch;
                 autoWatchItem.Checked = _autoWatch;
-                if (!_autoWatch) _pill.Hide();
+                if (!_autoWatch) HideOverlays();
             };
             menu.Items.Add(autoWatchItem);
+
+            var underlineItem = new ToolStripMenuItem("Show Inline Underlines (OS-Wide)") { Checked = _inlineUnderlines };
+            underlineItem.Click += (s, e) =>
+            {
+                _inlineUnderlines = !_inlineUnderlines;
+                underlineItem.Checked = _inlineUnderlines;
+                if (!_inlineUnderlines) _underlineOverlay.HideOverlay();
+            };
+            menu.Items.Add(underlineItem);
 
             var startupItem = new ToolStripMenuItem("Run 24/7 on Windows Startup") { Checked = IsAutoStartEnabled() };
             startupItem.Click += (s, e) =>
@@ -1170,13 +1450,23 @@ namespace WriteFlowWindows
             return menu;
         }
 
+        private void HideOverlays()
+        {
+            _pill.Hide();
+            _underlineOverlay.HideOverlay();
+        }
+
         private void OnWatchTick(object sender, EventArgs e)
         {
-            if (!_autoWatch || _popupOpen) return;
+            if (!_autoWatch || _popupOpen)
+            {
+                _underlineOverlay.HideOverlay();
+                return;
+            }
             try
             {
                 var el = AutomationElement.FocusedElement;
-                if (el == null) { _pill.Hide(); return; }
+                if (el == null) { HideOverlays(); return; }
 
                 int pid = el.Current.ProcessId;
                 if (pid == Process.GetCurrentProcess().Id) return;
@@ -1184,21 +1474,21 @@ namespace WriteFlowWindows
                 var ct = el.Current.ControlType;
                 if (ct != ControlType.Edit && ct != ControlType.Document)
                 {
-                    _pill.Hide();
+                    HideOverlays();
                     return;
                 }
 
                 var rectWin = el.Current.BoundingRectangle;
                 if (rectWin.IsEmpty || rectWin.Width < 40 || rectWin.Height < 18)
                 {
-                    _pill.Hide();
+                    HideOverlays();
                     return;
                 }
 
                 string text = ReadElementText(el);
                 if (string.IsNullOrWhiteSpace(text) || text.Trim().Length < 4)
                 {
-                    _pill.Hide();
+                    HideOverlays();
                     return;
                 }
 
@@ -1212,14 +1502,180 @@ namespace WriteFlowWindows
                     LearnFromManualEdit(_lastText, text, _lastIssues);
                     _lastText = text;
                     _lastIssues = LocalOfflineEngine.Check(text);
+                    _precomputeTimer.Stop();
+                    if (text.Trim().Length >= 12) _precomputeTimer.Start();
                 }
 
                 _pill.UpdateBadge(_lastIssues.Count, _lastRect);
+                if (_inlineUnderlines && _lastIssues.Count > 0)
+                {
+                    var overlayBounds = Rectangle.Intersect(boxRect, Screen.FromRectangle(boxRect).WorkingArea);
+                    var spans = ResolveUnderlineSpans(el, _lastTargetHwnd, overlayBounds, _lastText, _lastIssues);
+                    _underlineOverlay.UpdateUnderlines(overlayBounds, spans);
+                }
+                else
+                {
+                    _underlineOverlay.HideOverlay();
+                }
             }
             catch
             {
-                _pill.Hide();
+                HideOverlays();
             }
+        }
+
+        private List<UnderlineSpan> ResolveUnderlineSpans(
+            AutomationElement el,
+            IntPtr hwnd,
+            Rectangle boxRect,
+            string text,
+            List<LocalIssue> issues)
+        {
+            var spans = new List<UnderlineSpan>();
+            if (issues == null || issues.Count == 0 || boxRect.Width < 12 || boxRect.Height < 12)
+                return spans;
+
+            int cap = Math.Min(issues.Count, 25);
+
+            // 1. UI Automation TextPattern (Win11 Notepad, Edge, Chrome, Word, VS Code, Electron)
+            try
+            {
+                object tpObj;
+                if (el != null && el.TryGetCurrentPattern(TextPattern.Pattern, out tpObj))
+                {
+                    var tp = tpObj as TextPattern;
+                    if (tp != null)
+                    {
+                        TextPatternRange docRange = tp.DocumentRange;
+                        for (int i = 0; i < cap; i++)
+                        {
+                            var iss = issues[i];
+                            if (string.IsNullOrEmpty(iss.Original) || iss.Length <= 0) continue;
+
+                            TextPatternRange matchRange = FindIssueTextRange(docRange, text, iss);
+                            if (matchRange == null) continue;
+
+                            var rects = matchRange.GetBoundingRectangles();
+                            if (rects == null) continue;
+                            foreach (var r in rects)
+                            {
+                                if (r.IsEmpty || r.Width < 2 || r.Height < 4 || r.Height > 140) continue;
+                                var candidate = new Rectangle((int)r.Left, (int)r.Top, (int)Math.Ceiling(r.Width), (int)Math.Ceiling(r.Height));
+                                var clipped = Rectangle.Intersect(candidate, boxRect);
+                                if (clipped.Width >= 2 && clipped.Height >= 4)
+                                {
+                                    spans.Add(new UnderlineSpan
+                                    {
+                                        Bounds = clipped,
+                                        Category = iss.Category,
+                                        Issue = iss
+                                    });
+                                }
+                            }
+                        }
+                        return spans;
+                    }
+                }
+            }
+            catch { }
+
+            // 2. Classic Win32 EDIT control fallback via EM_POSFROMCHAR
+            try
+            {
+                if (hwnd != IntPtr.Zero)
+                {
+                    uint dummy;
+                    uint tid = GetWindowThreadProcessId(hwnd, out dummy);
+                    var gti = new GUITHREADINFO { cbSize = Marshal.SizeOf(typeof(GUITHREADINFO)) };
+                    if (GetGUIThreadInfo(tid, ref gti) && gti.hwndFocus != IntPtr.Zero)
+                    {
+                        var cls = new StringBuilder(64);
+                        GetClassName(gti.hwndFocus, cls, cls.Capacity);
+                        string clsName = cls.ToString();
+                        if (clsName.IndexOf("EDIT", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            int lineH = gti.rcCaret.Bottom > gti.rcCaret.Top ? (gti.rcCaret.Bottom - gti.rcCaret.Top) : 18;
+                            for (int i = 0; i < cap; i++)
+                            {
+                                var iss = issues[i];
+                                if (iss.Length <= 0) continue;
+                                int p1 = SendMessage(gti.hwndFocus, EM_POSFROMCHAR, (IntPtr)iss.Offset, IntPtr.Zero).ToInt32();
+                                int p2 = SendMessage(gti.hwndFocus, EM_POSFROMCHAR, (IntPtr)(iss.Offset + iss.Length), IntPtr.Zero).ToInt32();
+                                if (p1 == -1 || p2 == -1) continue;
+                                var pt1 = new POINT { X = (short)(p1 & 0xFFFF), Y = (short)((p1 >> 16) & 0xFFFF) };
+                                var pt2 = new POINT { X = (short)(p2 & 0xFFFF), Y = (short)((p2 >> 16) & 0xFFFF) };
+                                if (!ClientToScreen(gti.hwndFocus, ref pt1) || !ClientToScreen(gti.hwndFocus, ref pt2)) continue;
+                                if (Math.Abs(pt1.Y - pt2.Y) <= 4 && pt2.X > pt1.X)
+                                {
+                                    var candidate = new Rectangle(pt1.X, pt1.Y, pt2.X - pt1.X, lineH);
+                                    var clipped = Rectangle.Intersect(candidate, boxRect);
+                                    if (clipped.Width >= 2 && clipped.Height >= 4)
+                                    {
+                                        spans.Add(new UnderlineSpan
+                                        {
+                                            Bounds = clipped,
+                                            Category = iss.Category,
+                                            Issue = iss
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            return spans;
+        }
+
+        private static TextPatternRange FindIssueTextRange(TextPatternRange docRange, string text, LocalIssue iss)
+        {
+            if (docRange == null || iss == null || string.IsNullOrEmpty(iss.Original)) return null;
+
+            // Count which occurrence of iss.Original corresponds to iss.Offset so \r\n differences do not shift spans.
+            int occurrenceIndex = 0;
+            int searchFrom = 0;
+            while (searchFrom < iss.Offset)
+            {
+                int found = text.IndexOf(iss.Original, searchFrom, StringComparison.Ordinal);
+                if (found < 0 || found >= iss.Offset) break;
+                occurrenceIndex++;
+                searchFrom = found + Math.Max(1, iss.Original.Length);
+            }
+
+            try
+            {
+                TextPatternRange cursor = docRange.Clone();
+                TextPatternRange match = null;
+                for (int n = 0; n <= occurrenceIndex; n++)
+                {
+                    match = cursor.FindText(iss.Original, false, false);
+                    if (match == null) break;
+                    if (n < occurrenceIndex)
+                    {
+                        cursor.MoveEndpointByRange(TextPatternRangeEndpoint.Start, match, TextPatternRangeEndpoint.End);
+                    }
+                }
+                if (match != null) return match;
+            }
+            catch { }
+
+            // Fallback: character offset move when FindText cannot match (e.g. newline normalization).
+            try
+            {
+                TextPatternRange range = docRange.Clone();
+                range.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Document, -1);
+                int moved = range.Move(TextUnit.Character, iss.Offset);
+                if (moved == iss.Offset)
+                {
+                    range.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, iss.Length);
+                    return range;
+                }
+            }
+            catch { }
+
+            return null;
         }
 
         private Rectangle GetCaretAnchorRect(AutomationElement el, IntPtr hwnd, Rectangle boxRect)
@@ -1353,6 +1809,7 @@ namespace WriteFlowWindows
         {
             if (_popupOpen || string.IsNullOrWhiteSpace(_lastText)) return;
             _popupOpen = true;
+            _underlineOverlay.HideOverlay();
             try
             {
                 ShowDirectSuggestionsPopup(_lastText, _lastIssues, _lastTargetEl, _lastTargetHwnd);
@@ -1571,6 +2028,20 @@ namespace WriteFlowWindows
             Action<string, Button> runTone = async (rewriteMode, clickedBtn) =>
             {
                 _mode = rewriteMode;
+                string stage1 = issues.Count > 0 ? LocalOfflineEngine.ApplyAll(text, issues) : text;
+                string cached = GetCachedAiRewrite(stage1, rewriteMode);
+                if (!string.IsNullOrEmpty(cached))
+                {
+                    _undoText = text;
+                    _undoEl = targetEl;
+                    _undoHwnd = targetHwnd;
+                    LearnedRuleStore.SyncLearnAsync(ActiveApiBase, _token, text, cached, rewriteMode);
+                    WriteElementText(targetEl, targetHwnd, cached);
+                    _lastText = cached;
+                    _lastIssues = LocalOfflineEngine.Check(cached);
+                    form.Close();
+                    return;
+                }
                 string origLabel = clickedBtn.Text;
                 clickedBtn.Enabled = false;
                 clickedBtn.Text = "...";
@@ -1581,7 +2052,6 @@ namespace WriteFlowWindows
                     _undoText = text;
                     _undoEl = targetEl;
                     _undoHwnd = targetHwnd;
-                    string stage1 = issues.Count > 0 ? LocalOfflineEngine.ApplyAll(text, issues) : text;
                     string token = _token;
                     string corrected = await Task.Run(() =>
                     {
@@ -1598,6 +2068,7 @@ namespace WriteFlowWindows
                         if (string.IsNullOrEmpty(result)) result = TryLocalOllamaRewrite(stage1, rewriteMode);
                         return string.IsNullOrEmpty(result) ? stage1 : result;
                     });
+                    SetCachedAiRewrite(stage1, rewriteMode, corrected);
                     LearnedRuleStore.SyncLearnAsync(ActiveApiBase, token, text, corrected, rewriteMode);
                     WriteElementText(targetEl, targetHwnd, corrected);
                     _lastText = corrected;
@@ -1677,6 +2148,34 @@ namespace WriteFlowWindows
             }
             bottom.Controls.Add(btnExtraTone);
             bottom.Controls.Add(extraToneBox);
+
+            string stage1Now = issues.Count > 0 ? LocalOfflineEngine.ApplyAll(text, issues) : text;
+            string precomputed = GetCachedAiRewrite(stage1Now, _mode);
+            if (!string.IsNullOrEmpty(precomputed) && precomputed != text)
+            {
+                var btnApplyReady = new Button
+                {
+                    Text = "⚡ Apply",
+                    Width = 74,
+                    Height = 28,
+                    BackColor = Color.FromArgb(16, 185, 129),
+                    ForeColor = Color.FromArgb(2, 6, 23),
+                    FlatStyle = FlatStyle.Flat,
+                    Font = new Font("Segoe UI", 8.5f, FontStyle.Bold)
+                };
+                btnApplyReady.Click += (s, e) =>
+                {
+                    _undoText = text;
+                    _undoEl = targetEl;
+                    _undoHwnd = targetHwnd;
+                    LearnedRuleStore.SyncLearnAsync(ActiveApiBase, _token, text, precomputed, _mode);
+                    WriteElementText(targetEl, targetHwnd, precomputed);
+                    _lastText = precomputed;
+                    _lastIssues = LocalOfflineEngine.Check(precomputed);
+                    form.Close();
+                };
+                bottom.Controls.Add(btnApplyReady);
+            }
 
             form.Controls.Add(listPanel);
             form.Controls.Add(header);
@@ -1848,6 +2347,53 @@ namespace WriteFlowWindows
             });
         }
 
+        private string GetCachedAiRewrite(string stage1Text, string mode)
+        {
+            if (string.IsNullOrEmpty(stage1Text)) return null;
+            string key = (mode ?? "fluent") + "\n" + stage1Text;
+            lock (_aiCacheLock)
+            {
+                string val;
+                return _aiCache.TryGetValue(key, out val) ? val : null;
+            }
+        }
+
+        private void SetCachedAiRewrite(string stage1Text, string mode, string corrected)
+        {
+            if (string.IsNullOrEmpty(stage1Text) || string.IsNullOrEmpty(corrected)) return;
+            string key = (mode ?? "fluent") + "\n" + stage1Text;
+            lock (_aiCacheLock)
+            {
+                if (_aiCache.Count > 64) _aiCache.Clear();
+                _aiCache[key] = corrected;
+            }
+        }
+
+        private void PrecomputeAiRewriteAsync(string rawText, List<LocalIssue> rawIssues, string mode)
+        {
+            if (string.IsNullOrWhiteSpace(rawText) || rawText.Trim().Length < 12) return;
+            string stage1 = rawIssues != null && rawIssues.Count > 0 ? LocalOfflineEngine.ApplyAll(rawText, rawIssues) : rawText;
+            if (!string.IsNullOrEmpty(GetCachedAiRewrite(stage1, mode))) return;
+            string key = (mode ?? "fluent") + "\n" + stage1;
+            lock (_aiCacheLock)
+            {
+                if (_aiInFlightKey == key) return;
+                _aiInFlightKey = key;
+            }
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try
+                {
+                    string res = TryLocalCoeditRewrite(stage1, mode);
+                    if (!string.IsNullOrEmpty(res)) SetCachedAiRewrite(stage1, mode, res);
+                }
+                finally
+                {
+                    lock (_aiCacheLock) { if (_aiInFlightKey == key) _aiInFlightKey = null; }
+                }
+            });
+        }
+
         private string TryLocalCoeditRewrite(string text, string mode)
         {
             try
@@ -1994,6 +2540,8 @@ namespace WriteFlowWindows
         private void ExitApp()
         {
             _watchTimer.Stop();
+            _precomputeTimer.Stop();
+            _underlineOverlay.Close();
             _pill.Close();
             UnregisterHotKey(_hotkeyWindow.Handle, HOTKEY_ID);
             _hotkeyWindow.Dispose();

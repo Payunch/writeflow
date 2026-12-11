@@ -8,7 +8,13 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $BackendDir = Join-Path $RepoRoot "backend"
 $PythonExe = Join-Path $BackendDir ".venv\Scripts\python.exe"
-$TrayExe = Join-Path $PSScriptRoot "WriteFlow_v19.exe"
+$TrayExe = Join-Path $PSScriptRoot "WriteFlow_v21.exe"
+if (!(Test-Path $TrayExe)) {
+    $TrayExe = Join-Path $PSScriptRoot "WriteFlow_v20.exe"
+}
+if (!(Test-Path $TrayExe)) {
+    $TrayExe = Join-Path $PSScriptRoot "WriteFlow_v19.exe"
+}
 if (!(Test-Path $TrayExe)) {
     $TrayExe = Join-Path $PSScriptRoot "WriteFlow.exe"
 }

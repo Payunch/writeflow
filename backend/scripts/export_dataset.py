@@ -14,6 +14,8 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+from sqlalchemy import inspect  # noqa: E402
+
 from app.db import CorrectionLog, SessionLocal  # noqa: E402
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
@@ -22,8 +24,13 @@ _URL_RE = re.compile(r"https?://\S+")
 
 _PREFIX_BY_MODE = {
     "fluent": "Make this text fluent and fix all grammar and spelling errors: ",
-    "professional": "Make this text more formal: ",
+    "professional": "Make this text more formal and fix all grammar errors: ",
     "concise": "Make this text more concise: ",
+    "executive": "Make this text formal, confident, and executive-ready: ",
+    "casual": "Make this text casual and natural while fixing grammar errors: ",
+    "academic": "Make this text formal and academic: ",
+    "clarity": "Make this text clearer and more concise: ",
+    "style": "Improve the style of this text: ",
 }
 
 
@@ -37,6 +44,12 @@ def scrub_pii(text: str) -> str:
 def export_user_pairs(include_unaccepted: bool = False):
     db = SessionLocal()
     try:
+        if not inspect(db.bind).has_table(CorrectionLog.__tablename__):
+            print(
+                f"Table '{CorrectionLog.__tablename__}' does not exist in configured database; returning 0 user pairs.",
+                file=sys.stderr,
+            )
+            return []
         q = db.query(CorrectionLog)
         if not include_unaccepted:
             q = q.filter(CorrectionLog.accepted == True)  # noqa: E712

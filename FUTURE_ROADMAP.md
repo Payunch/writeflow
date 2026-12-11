@@ -323,6 +323,15 @@ increasing false positives.
 - Fast local checking and a server-side rewrite path.
 - Account, feedback, consent, preferences, and correction-learning endpoints.
 - Windows desktop and Android source code.
+- **CoEdIT LoRA fine-tuning & serving pipeline** (**implemented**, **pipeline unit-tested**; training not yet executed):
+  - `backend/scripts/export_dataset.py` exports consented, PII-scrubbed pairs with mode prefixes aligned to `desktop/windows/coedit_server.py`.
+  - `backend/scripts/finetune_coedit.py` supports dataset validation, train/val splitting, `--dry-run` checks, and LoRA training (`r`, `alpha`, `dropout`, gradient accumulation).
+  - `desktop/windows/coedit_server.py` auto-detects `backend/models/coedit-lora` (or `COEDIT_LORA_DIR`) and loads `PeftModel` adapters with safe fallback to the base model.
+  - **Remaining before release:** populate non-empty `backend/dataset.jsonl` from consented/reviewed data, install `datasets`, `peft`, and `accelerate` on a GPU environment, train, and evaluate against the holdout set (`backend/scripts/evaluate_rewrites.py`).
+- **OS-wide native inline underlines** (**implemented in source**, **pending per-app live UI verification**):
+  - Windows (`desktop/windows/WriteFlow.cs` -> `WriteFlow_v21.exe`): click-through `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE` per-pixel alpha `InlineUnderlineOverlayForm` drawing category-colored squiggly underlines via UIA `TextPattern` (`FindText` + `GetBoundingRectangles`) and Win32 `EM_POSFROMCHAR` fallback, with tray toggle (`Show Inline Underlines (OS-Wide)`).
+  - Linux (`desktop/linux/atspi/writeflow_atspi/`): click-through translucent PyQt5 `InlineUnderlineOverlay` using AT-SPI2 `getRangeExtents` / `getCharacterExtents` with tray toggle (`Show inline underlines`).
+  - **Remaining before claiming full app support:** manual Stage 4 verification per target app (Notepad, Word, Edge/Chrome, Slack/Electron, GTK/Qt Linux editors), DPI scaling, scrolling, and caret-preservation checks.
 
 For each item, track status as **implemented**, **tested**, or **released**.
 These are different milestones: source code or a live endpoint alone does not
@@ -330,7 +339,7 @@ prove that a user-facing feature is reliable or competitive.
 
 ## Defer until evidence supports the investment
 
-- OS-wide overlays for every native application.
+- Broad compatibility guarantees for OS-wide overlays across every native application (maintain an explicit tested app matrix before expanding claims).
 - A private personal language model or writing twin.
 - Reading surrounding messages or documents to infer conversational context.
 - Voice-to-polished-text streaming and predictive completion everywhere.
