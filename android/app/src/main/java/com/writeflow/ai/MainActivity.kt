@@ -14,6 +14,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import android.view.inputmethod.InputMethodManager
+import android.text.InputType
 import androidx.appcompat.app.AppCompatActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,10 +38,13 @@ class MainActivity : AppCompatActivity() {
             text = "WriteFlow AI (100% Free)"
             textSize = 22f
         }
-        val emailInput = EditText(this).apply { hint = "Email" }
+        val emailInput = EditText(this).apply {
+            hint = "Email"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        }
         val passInput = EditText(this).apply {
             hint = "Password (min 8 chars)"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
         val consentBox = CheckBox(this).apply {
             text = "Free Tier Notice: Anonymized text corrections may be used to improve our AI models."
@@ -50,8 +54,25 @@ class MainActivity : AppCompatActivity() {
         val enableKeyboardBtn = Button(this).apply { text = "Enable WriteFlow Keyboard" }
         val selectKeyboardBtn = Button(this).apply { text = "Choose WriteFlow Keyboard" }
         val iconStudioBtn = Button(this).apply { text = "Open Icon Studio" }
+        val signedInText = TextView(this).apply {
+            text = "Signed in"
+            visibility = android.view.View.GONE
+        }
+        val signOutBtn = Button(this).apply {
+            text = "Sign out"
+            visibility = android.view.View.GONE
+        }
+        signOutBtn.setOnClickListener {
+            ApiClient.clearToken(this@MainActivity)
+            emailInput.setText("")
+            passInput.setText("")
+            refreshAccountState(signedInText, signOutBtn)
+            Toast.makeText(this@MainActivity, "Signed out", Toast.LENGTH_SHORT).show()
+        }
 
         root.addView(title)
+        root.addView(signedInText)
+        root.addView(signOutBtn)
         root.addView(emailInput)
         root.addView(passInput)
         root.addView(consentBox)
@@ -65,6 +86,7 @@ class MainActivity : AppCompatActivity() {
             addView(root)
         }
         setContentView(scrollView)
+        refreshAccountState(signedInText, signOutBtn)
 
         iconStudioBtn.setOnClickListener {
             try {
@@ -97,6 +119,7 @@ class MainActivity : AppCompatActivity() {
                 ApiClient.register(emailInput.text.toString().trim(), passInput.text.toString(), true)
                     .onSuccess { token ->
                         ApiClient.saveToken(this@MainActivity, token)
+                        refreshAccountState(signedInText, signOutBtn)
                         Toast.makeText(this@MainActivity, "Signed in! Highlight text in any app -> Fix with WriteFlow AI.", Toast.LENGTH_LONG).show()
                     }
                     .onFailure { Toast.makeText(this@MainActivity, it.message, Toast.LENGTH_SHORT).show() }
@@ -108,11 +131,18 @@ class MainActivity : AppCompatActivity() {
                 ApiClient.login(emailInput.text.toString().trim(), passInput.text.toString())
                     .onSuccess { token ->
                         ApiClient.saveToken(this@MainActivity, token)
+                        refreshAccountState(signedInText, signOutBtn)
                         Toast.makeText(this@MainActivity, "Logged in!", Toast.LENGTH_SHORT).show()
                     }
                     .onFailure { Toast.makeText(this@MainActivity, it.message, Toast.LENGTH_SHORT).show() }
             }
         }
+    }
+
+    private fun refreshAccountState(signedInText: TextView, signOutBtn: Button) {
+        val signedIn = !ApiClient.getToken(this).isNullOrBlank()
+        signedInText.visibility = if (signedIn) android.view.View.VISIBLE else android.view.View.GONE
+        signOutBtn.visibility = if (signedIn) android.view.View.VISIBLE else android.view.View.GONE
     }
 
     private fun dp(value: Int): Int =

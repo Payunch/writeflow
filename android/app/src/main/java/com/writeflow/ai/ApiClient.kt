@@ -26,20 +26,20 @@ object ApiClient {
     }
 
     suspend fun login(email: String, password: String): Result<String> =
-        postJson("$baseUrl/auth/login", JSONObject().apply {
+        postJson("/auth/login", JSONObject().apply {
             put("email", email)
             put("password", password)
         }, null).mapCatching { it.getString("access_token") }
 
     suspend fun register(email: String, password: String, consent: Boolean): Result<String> =
-        postJson("$baseUrl/auth/register", JSONObject().apply {
+        postJson("/auth/register", JSONObject().apply {
             put("email", email)
             put("password", password)
             put("data_improvement_consent", consent)
         }, null).mapCatching { it.getString("access_token") }
 
     suspend fun checkText(token: String, text: String, mode: String = "fluent"): Result<Pair<String, Int?>> =
-        postJson("$baseUrl/check", JSONObject().apply {
+        postJson("/check", JSONObject().apply {
             put("text", text)
             put("mode", mode)
         }, token).mapCatching {
@@ -48,7 +48,7 @@ object ApiClient {
             corrected to logId
         }
 
-    private suspend fun postJson(url: String, body: JSONObject, token: String?): Result<JSONObject> {
+    private suspend fun postJson(path: String, body: JSONObject, token: String?): Result<JSONObject> {
         if (!baseUrl.startsWith("https://", ignoreCase = true)) {
             return Result.failure(
                 IllegalStateException(
@@ -58,7 +58,7 @@ object ApiClient {
         }
         return withContext(Dispatchers.IO) {
             runCatching {
-                val conn = (URL("$baseUrl$url").openConnection() as HttpURLConnection).apply {
+                val conn = (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 10_000
                     readTimeout = 20_000

@@ -2,6 +2,7 @@
 <input-method xmlns:android="http://schemas.android.com/apk/res/android">
     <subtype
         android:imeSubtypeLocale="en"
-        android:label="@string/keyboard_language_english"
-        android:imeSubtypeMode="keyboard" />
+        android:imeSubtypeMode="keyboard"
+        android:isDefault="false"
+        android:label="@string/keyboard_language_english" />
 </input-method>

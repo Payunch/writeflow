@@ -633,9 +633,10 @@ function renderIssues(issues) {
   });
 }
 
-async function runCheck() {
+async function runCheck(useAiRewrite = false) {
   const seq = ++activeCheckSeq;
   const btn = document.getElementById("check-btn");
+  const aiBtn = document.getElementById("ai-rewrite-btn");
   const brandMark = document.getElementById("brand-mark");
   const rawText = inputEl.value;
   if (!rawText.trim()) {
@@ -647,6 +648,7 @@ async function runCheck() {
     document.getElementById("feedback-actions").classList.add("hidden");
     checkStatusEl.textContent = "Ready";
     btn.disabled = false;
+    if (aiBtn) aiBtn.disabled = false;
     brandMark.classList.remove("is-generating");
     brandMark.setAttribute("aria-busy", "false");
     return;
@@ -664,15 +666,17 @@ async function runCheck() {
       ? `${currentIssues.length} local fix${currentIssues.length === 1 ? "" : "es"}`
       : "✓ Offline OK";
     btn.disabled = false;
+    if (aiBtn) aiBtn.disabled = false;
     brandMark.classList.remove("is-generating");
     brandMark.setAttribute("aria-busy", "false");
     return;
   }
 
   btn.disabled = true;
+  if (aiBtn) aiBtn.disabled = true;
   brandMark.classList.add("is-generating");
   brandMark.setAttribute("aria-busy", "true");
-  checkStatusEl.textContent = "Checking...";
+  checkStatusEl.textContent = useAiRewrite ? "AI Rewriting..." : "Checking...";
   editorError.classList.add("hidden");
   recordLocalCheck(rawText, modeSelect.value);
   updatePredictorBanner(rawText);
@@ -684,7 +688,7 @@ async function runCheck() {
     const headers = { "Content-Type": "application/json" };
     if (token) headers.Authorization = `Bearer ${token}`;
     const payload = token
-      ? { text: rawText, mode: modeSelect.value, lang }
+      ? { text: rawText, mode: modeSelect.value, lang, fast: !useAiRewrite }
       : { text: rawText.slice(0, 1000), lang, data_improvement_consent: true };
     const res = await fetch(apiUrl(endpoint), {
       method: "POST",
@@ -732,15 +736,20 @@ async function runCheck() {
   } finally {
     if (seq === activeCheckSeq) {
       btn.disabled = false;
+      if (aiBtn) aiBtn.disabled = false;
       brandMark.classList.remove("is-generating");
       brandMark.setAttribute("aria-busy", "false");
     }
   }
 }
 
-document.getElementById("check-btn").onclick = runCheck;
+document.getElementById("check-btn").onclick = () => runCheck(false);
+const aiRewriteBtn = document.getElementById("ai-rewrite-btn");
+if (aiRewriteBtn) {
+  aiRewriteBtn.onclick = () => runCheck(true);
+}
 modeSelect.onchange = () => {
-  if (inputEl.value.trim()) runCheck();
+  if (inputEl.value.trim()) runCheck(false);
 };
 
 inputEl.addEventListener("scroll", () => {
@@ -767,7 +776,7 @@ inputEl.addEventListener("input", () => {
     return;
   }
   checkStatusEl.textContent = "Typing...";
-  autoCheckTimer = setTimeout(runCheck, 900);
+  autoCheckTimer = setTimeout(() => runCheck(false), 650);
 });
 
 document.getElementById("clear-btn").onclick = () => {

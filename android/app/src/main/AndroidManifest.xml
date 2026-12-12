@@ -6,6 +6,7 @@
     <application
         android:allowBackup="false"
         android:label="WriteFlow AI"
+        android:usesCleartextTraffic="false"
         android:supportsRtl="true"
         android:theme="@style/Theme.Material3.Dark.NoActionBar">
 
@@ -22,6 +23,8 @@
         <activity
             android:name=".ProcessTextActivity"
             android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
             android:label="Fix with WriteFlow AI"
             android:theme="@style/Theme.Material3.Dark.Dialog">
             <intent-filter>
