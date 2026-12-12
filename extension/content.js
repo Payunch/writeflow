@@ -464,6 +464,23 @@
     head.appendChild(actions);
     panel.appendChild(head);
 
+    const topFix = issues.find((i) => i.replacements && i.replacements.length);
+    if (topFix) {
+      const pred = document.createElement("div");
+      pred.style.cssText = "background:#1e293b;border:1px solid #334155;border-radius:6px;padding:6px 8px;margin-bottom:6px;display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#e2e8f0;";
+      const origTxt = getElText(activeEl).slice(topFix.offset, topFix.offset + topFix.length);
+      const lbl = document.createElement("span");
+      lbl.textContent = `Predictor: "${origTxt}" -> "${topFix.replacements[0]}"`;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.textContent = "Apply";
+      btn.style.cssText = "background:#10b981;color:#0f172a;border:none;border-radius:4px;padding:2px 8px;font-weight:600;cursor:pointer;margin-left:8px;";
+      btn.onclick = () => applyIssue(topFix, topFix.replacements[0]);
+      pred.appendChild(lbl);
+      pred.appendChild(btn);
+      panel.appendChild(pred);
+    }
+
     if (panelError) {
       const errDiv = document.createElement("div");
       errDiv.className = "err-banner";
